@@ -14,6 +14,7 @@ Why the server works the way it does. The code comments point here.
 Always (`server/src/browser.ts`, `BASE_SWITCHES`):
 
 - `--remote-debugging-pipe`, `--user-data-dir`, `--fingerprint-seed=<n|auto>`, `--no-startup-window`.
+- Optional per-launch switches from `browser_open`: `--load-extension=<dir1,dir2>` (from `extensions`, validated for existing folders with `manifest.json` and no commas) and `--software-playready-sites=<host1,host2>` (from `software_playready_sites`). On Windows, `browser_install` also grants `ALL RESTRICTED APPLICATION PACKAGES` read+execute on the unpacked release folder so the OS Media Foundation PlayReady broker can launch outside Program Files.
 - `--disable-hang-monitor`: no "page unresponsive" dialog nobody can answer.
 - `--auto-decline-webauthn`, `--dismiss-permission-prompts`, `--cancel-print-preview`, `--cancel-payment-request`: prompts nobody at the window can answer are closed as a person would (permissions dismissed, nothing remembered; print previews and payment sheets cancelled).
 - `--private-clipboard`: the browser's own clipboard, so the machine's (the user's) is never read or overwritten; `paste` uses it.

@@ -37718,6 +37718,45 @@ function removeOldRootIfEmpty() {
 
 // src/browser.ts
 var MIN_MAJOR = 156;
+function resolveExtensions(extensions) {
+  if (!extensions || extensions.length === 0) return [];
+  const out = [];
+  for (const raw of extensions) {
+    const trimmed = raw.trim();
+    if (!trimmed) throw new ToolError("Each extension path must be a non-empty folder path.");
+    const resolved = path3.resolve(trimmed);
+    if (resolved.includes(",")) {
+      throw new ToolError(`Extension path cannot contain a comma (Chromium splits --load-extension on commas): ${resolved}`);
+    }
+    let stat;
+    try {
+      stat = fs3.statSync(resolved);
+    } catch {
+      throw new ToolError(`Extension folder does not exist: ${resolved}`);
+    }
+    if (!stat.isDirectory()) {
+      throw new ToolError(`Extension path is not a folder: ${resolved}`);
+    }
+    if (!fs3.existsSync(path3.join(resolved, "manifest.json"))) {
+      throw new ToolError(`Extension folder has no manifest.json: ${resolved}`);
+    }
+    out.push(resolved);
+  }
+  return out;
+}
+function resolvePlayreadySites(sites) {
+  if (!sites || sites.length === 0) return [];
+  const out = [];
+  for (const raw of sites) {
+    const trimmed = raw.trim().toLowerCase();
+    if (!trimmed) continue;
+    if (trimmed !== "*" && !/^[a-z0-9.-]+$/.test(trimmed)) {
+      throw new ToolError(`Invalid software_playready_sites entry "${raw}": expected a hostname like "peacocktv.com" or "*".`);
+    }
+    out.push(trimmed);
+  }
+  return out;
+}
 var BASE_SWITCHES = [
   "--remote-debugging-pipe",
   "--no-startup-window",
@@ -37899,11 +37938,15 @@ var Browser = class _Browser {
         throw new ToolError(`The profile at ${profile} is open in another browser. Close that browser first.`);
       }
     }
+    const extensions = resolveExtensions(options.extensions);
+    const playreadySites = resolvePlayreadySites(options.softwarePlayreadySites);
     const headless = options.headless ?? false;
     const args = [
       ...BASE_SWITCHES,
       `--user-data-dir=${profile}`,
       `--fingerprint-seed=${options.seed ?? "auto"}`,
+      ...extensions.length ? [`--load-extension=${extensions.join(",")}`] : [],
+      ...playreadySites.length ? [`--software-playready-sites=${playreadySites.join(",")}`] : [],
       // Headless takes its screen and window place from the seed's profile;
       // headed shows the real monitor and window, which must agree with each
       // other. Headed also shows the pointer the tools move: the browser draws
@@ -40679,6 +40722,11 @@ async function install(progress, signal) {
   fs6.rmSync(zip, { force: true });
   const exe = findExe(dir);
   if (!exe) throw new ToolError(`No chrome.exe in the unpacked release under ${dir}.`);
+  if (process.platform === "win32") {
+    const icacls = path6.join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe");
+    await run(icacls, [dir, "/grant", "*S-1-15-2-2:(OI)(CI)(RX)"]).catch(() => {
+    });
+  }
   const replaced = installedBrowser();
   fs6.writeFileSync(CURRENT_FILE, JSON.stringify({ tag, exe }, null, 2));
   const lines = [`Installed release ${tag} (SHA-256 checked${asset.digest ? "" : ": none published, so not compared"}): ${exe}`];
@@ -40816,19 +40864,29 @@ server.registerTool(
         '"new" (the default) for a fresh profile kept on disk; "temp" for a fresh one deleted when the browser closes, with its downloads and saved fetches; or the path of one a previous browser_open returned.'
       ),
       seed: external_exports.number().int().min(-2147483648).max(2147483647).optional().describe("Fingerprint seed: the same seed gives the same fingerprint. Omit for a random one."),
-      headless: external_exports.boolean().optional().describe("Run without a window (default false).")
+      headless: external_exports.boolean().optional().describe("Run without a window (default false)."),
+      extensions: external_exports.array(external_exports.string()).optional().describe("Unpacked extension folders (each with manifest.json) to load for this launch via --load-extension."),
+      software_playready_sites: external_exports.array(external_exports.string()).optional().describe('Extra hostnames (such as "peacocktv.com") or "*" to allow software-secure PlayReady (SL2000) via --software-playready-sites.')
     }
   },
   (args) => guard(async () => {
     if (browser && !browser.closed) {
       return text("A browser is already open. Call browser_close first to open another.", true);
     }
-    browser = await Browser.open({ profile: args.profile, seed: args.seed, headless: args.headless });
+    browser = await Browser.open({
+      profile: args.profile,
+      seed: args.seed,
+      headless: args.headless,
+      extensions: args.extensions,
+      softwarePlayreadySites: args.software_playready_sites
+    });
     const tab = await browser.newTab();
     const lines = [
       `Browser open: Chromaphore ${browser.version}, ${browser.headless ? "headless" : "with a window"}.`,
       browser.temp ? `Profile: temporary, deleted when the browser closes (${browser.profile})` : `Profile: ${browser.profile}`,
       `Fingerprint seed: ${browser.seed ?? "unknown"}${browser.bundleActive === false ? " (the font bundle is not active: system fonts)" : ""}`,
+      ...args.extensions?.length ? [`Extensions loaded: ${args.extensions.join(", ")}`] : [],
+      ...args.software_playready_sites?.length ? [`Software PlayReady sites: ${args.software_playready_sites.join(", ")}`] : [],
       `Tab ${tab.id} is open.`
     ];
     if (args.url) lines.push("", await navigate(tab, { url: args.url }));

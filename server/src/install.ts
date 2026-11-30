@@ -152,6 +152,13 @@ export async function install(progress: Progress, signal: AbortSignal): Promise<
 
   const exe = findExe(dir);
   if (!exe) throw new ToolError(`No chrome.exe in the unpacked release under ${dir}.`);
+  // Grant ALL RESTRICTED APPLICATION PACKAGES read+execute so Windows' LPAC
+  // Media Foundation broker (PlayReady DRM) can launch from an install outside
+  // Program Files. Best-effort: an ACL failure must not block install.
+  if (process.platform === 'win32') {
+    const icacls = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'icacls.exe');
+    await run(icacls, [dir, '/grant', '*S-1-15-2-2:(OI)(CI)(RX)']).catch(() => {});
+  }
   // Read again: during the download another session's server may have moved
   // the release a version before 0.2.0 installed (moveFromChromeleon).
   const replaced = installedBrowser();

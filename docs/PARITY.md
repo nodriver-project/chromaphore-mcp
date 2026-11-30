@@ -82,7 +82,7 @@ Reference source: `C:\Users\leofo\IdeaProjects\NoDriver4j\src\main\java\org\nodr
 | NoDriver4j / Bridge concept | Status | `chromaphore-mcp` tool(s) | Notes |
 |---|---|---|---|
 | Browser install | `mcp-only` | `browser_install` | Downloads and verifies latest Chromaphore portable release from GitHub |
-| `open_browser` / `close_browser` (bridge) | `wired` | `browser_open`, `browser_close` | Profile management (`default`, named, `temp`), headless/headed, seed |
+| `open_browser` / `close_browser` (bridge) | `wired` | `browser_open`, `browser_close` | Profile management (`default`, named, `temp`), headless/headed, seed, unpacked `extensions`, `software_playready_sites` |
 | `list_tabs`, `switch_tab`, `close_tab` | `wired` | `tab_list`, `tab_new`, `tab_select`, `tab_close` | Full tab lifecycle including new tabs |
 | `navigate`, `go_back`, `reload` | `wired` | `navigate` | `navigate` handles URLs plus `back`, `forward`, and `reload` |
 

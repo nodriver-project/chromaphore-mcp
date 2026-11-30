@@ -50,7 +50,7 @@ Then `/reload-plugins` in sessions already running, change the allow rule to the
 | Tool | What it does |
 |---|---|
 | `browser_install` | Downloads and unpacks the latest release, checked against its published SHA-256, replacing an older one; `check_only` reports what is installed and what the latest release is, and downloads nothing |
-| `browser_open` / `browser_close` | Launches with a new, temporary or existing profile, a fixed or random fingerprint seed, with or without a window |
+| `browser_open` / `browser_close` | Launches with a new, temporary or existing profile, a fixed or random fingerprint seed, optional unpacked extensions (`extensions`) and software PlayReady sites (`software_playready_sites`), with or without a window |
 | `tab_list` / `tab_new` / `tab_select` / `tab_close` | Tabs, including those the page opens |
 | `navigate` | A URL, back, forward or reload; answers with the settled page's listing |
 | `observe` / `view` | The listing, and its screenshot with each element outlined and labelled; the listing ends with the text canvases in view show (Google Docs' pages), and each action's answer with the lines of it that changed; in Google Docs, where the caret is and what is selected, as text |

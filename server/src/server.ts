@@ -198,6 +198,14 @@ server.registerTool(
         .optional()
         .describe('Fingerprint seed: the same seed gives the same fingerprint. Omit for a random one.'),
       headless: z.boolean().optional().describe('Run without a window (default false).'),
+      extensions: z
+        .array(z.string())
+        .optional()
+        .describe('Unpacked extension folders (each with manifest.json) to load for this launch via --load-extension.'),
+      software_playready_sites: z
+        .array(z.string())
+        .optional()
+        .describe('Extra hostnames (such as "peacocktv.com") or "*" to allow software-secure PlayReady (SL2000) via --software-playready-sites.'),
     },
   },
   (args) =>
@@ -205,7 +213,13 @@ server.registerTool(
       if (browser && !browser.closed) {
         return text('A browser is already open. Call browser_close first to open another.', true);
       }
-      browser = await Browser.open({ profile: args.profile, seed: args.seed, headless: args.headless });
+      browser = await Browser.open({
+        profile: args.profile,
+        seed: args.seed,
+        headless: args.headless,
+        extensions: args.extensions,
+        softwarePlayreadySites: args.software_playready_sites,
+      });
       const tab = await browser.newTab();
       const lines = [
         `Browser open: Chromaphore ${browser.version}, ${browser.headless ? 'headless' : 'with a window'}.`,
@@ -213,6 +227,10 @@ server.registerTool(
           ? `Profile: temporary, deleted when the browser closes (${browser.profile})`
           : `Profile: ${browser.profile}`,
         `Fingerprint seed: ${browser.seed ?? 'unknown'}${browser.bundleActive === false ? ' (the font bundle is not active: system fonts)' : ''}`,
+        ...(args.extensions?.length ? [`Extensions loaded: ${args.extensions.join(', ')}`] : []),
+        ...(args.software_playready_sites?.length
+          ? [`Software PlayReady sites: ${args.software_playready_sites.join(', ')}`]
+          : []),
         `Tab ${tab.id} is open.`,
       ];
       if (args.url) lines.push('', await act.navigate(tab, { url: args.url }));

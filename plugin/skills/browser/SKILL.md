@@ -9,7 +9,7 @@ The browser tools act like a person at a real browser: the pointer travels to wh
 
 ## The loop
 
-1. `browser_open` with the `url` to start on. Pick `headless: true` for background checks the user does not need to watch; leave it off when they want to see the browser, or when a site behaves differently without a window.
+1. `browser_open` with the `url` to start on. Pick `headless: true` for background checks the user does not need to watch; leave it off when they want to see the browser, or when a site behaves differently without a window. Pass `extensions` (unpacked folders with `manifest.json`) to load Chrome extensions for that launch, and `software_playready_sites` to enable software-secure PlayReady (SL2000) on extra hosts (such as `["peacocktv.com"]`).
 2. Act with `click`, `type`, `press`, `scroll`, `hover`, `navigate`. Each waits until the page has settled and answers with what changed: `+` lines appeared, `-` lines went, `~` lines changed (a value, a name, a state), plus focus, URL, scroll and announcements. That is usually all you need to plan the next step.
 3. Call `observe` when you need the whole page again (after several changes, or a page you have not listed yet). Call `view` with a `snapshot_id` only when text is not enough: layout, images, colours, a canvas. It costs about 1,500 tokens.
 4. `browser_close` when done. The profile stays on disk, unless it was `temp`.

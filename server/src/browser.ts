@@ -29,6 +29,49 @@ export interface OpenOptions {
   profile?: string;
   seed?: number;
   headless?: boolean;
+  extensions?: string[];
+  softwarePlayreadySites?: string[];
+}
+
+export function resolveExtensions(extensions?: string[]): string[] {
+  if (!extensions || extensions.length === 0) return [];
+  const out: string[] = [];
+  for (const raw of extensions) {
+    const trimmed = raw.trim();
+    if (!trimmed) throw new ToolError('Each extension path must be a non-empty folder path.');
+    const resolved = path.resolve(trimmed);
+    if (resolved.includes(',')) {
+      throw new ToolError(`Extension path cannot contain a comma (Chromium splits --load-extension on commas): ${resolved}`);
+    }
+    let stat: fs.Stats;
+    try {
+      stat = fs.statSync(resolved);
+    } catch {
+      throw new ToolError(`Extension folder does not exist: ${resolved}`);
+    }
+    if (!stat.isDirectory()) {
+      throw new ToolError(`Extension path is not a folder: ${resolved}`);
+    }
+    if (!fs.existsSync(path.join(resolved, 'manifest.json'))) {
+      throw new ToolError(`Extension folder has no manifest.json: ${resolved}`);
+    }
+    out.push(resolved);
+  }
+  return out;
+}
+
+export function resolvePlayreadySites(sites?: string[]): string[] {
+  if (!sites || sites.length === 0) return [];
+  const out: string[] = [];
+  for (const raw of sites) {
+    const trimmed = raw.trim().toLowerCase();
+    if (!trimmed) continue;
+    if (trimmed !== '*' && !/^[a-z0-9.-]+$/.test(trimmed)) {
+      throw new ToolError(`Invalid software_playready_sites entry "${raw}": expected a hostname like "peacocktv.com" or "*".`);
+    }
+    out.push(trimmed);
+  }
+  return out;
 }
 
 // The switches the plugin always passes for an unattended browser
@@ -228,11 +271,15 @@ export class Browser {
       }
     }
 
+    const extensions = resolveExtensions(options.extensions);
+    const playreadySites = resolvePlayreadySites(options.softwarePlayreadySites);
     const headless = options.headless ?? false;
     const args = [
       ...BASE_SWITCHES,
       `--user-data-dir=${profile}`,
       `--fingerprint-seed=${options.seed ?? 'auto'}`,
+      ...(extensions.length ? [`--load-extension=${extensions.join(',')}`] : []),
+      ...(playreadySites.length ? [`--software-playready-sites=${playreadySites.join(',')}`] : []),
       // Headless takes its screen and window place from the seed's profile;
       // headed shows the real monitor and window, which must agree with each
       // other. Headed also shows the pointer the tools move: the browser draws

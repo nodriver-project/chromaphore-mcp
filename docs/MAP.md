@@ -10,23 +10,23 @@ Generated index of `server/src/`, `tools/`, `plugin/`, and `server/test/`.
 | 0 (foundation) | `server/src/cdp.ts` | 114 | A CDP connection over --remote-debugging-pipe: commands go to the browser's file descriptor 3 and answers and events come from its 4, each message one JSON text ended by a NUL b... | — |
 | 0 (foundation) | `server/src/listing.ts` | 254 | Turns Page.captureAgentSnapshot's answer into the text the model reads: one line per element, with the id it acts by, and after an action only what changed. | — |
 | 0 (foundation) | `server/src/paths.ts` | 306 | Where the plugin keeps the browser and its profiles. | — |
-| 1 (runtime) | `server/src/browser.ts` | 706 | One browser process and its tabs. | `./cdp.js`, `./video.js`, `./paths.js` |
+| 1 (runtime) | `server/src/browser.ts` | 753 | One browser process and its tabs. | `./cdp.js`, `./video.js`, `./paths.js` |
 | 1 (runtime) | `server/src/launcher.ts` | 68 | Starts the browser detached, with this process's file descriptors 3 and 4 (the pipe to the server) as its own 3 and 4, prints its pid and exits. | `./paths.js` |
 | 1 (runtime) | `server/src/video.ts` | 901 | Agent video recording over Chromaphore's Browser.*VideoRecording CDP commands. | `./cdp.js` |
 | 2 (capabilities) | `server/src/canvas.ts` | 415 | The text 2D canvases show, from Page.agentCanvasText (browsers newer than release 2.0.0; docs/DESIGN.md, "Canvas text"): read as lines for the listing, compared after an action,... | `./browser.js` |
-| 2 (capabilities) | `server/src/install.ts` | 171 | browser_install: the latest full build from the GitHub Releases page, checked against the SHA-256 GitHub publishes for every asset, unpacked under %LOCALAPPDATA%\Chromaphore\bro... | `./browser.js`, `./paths.js` |
+| 2 (capabilities) | `server/src/install.ts` | 178 | browser_install: the latest full build from the GitHub Releases page, checked against the SHA-256 GitHub publishes for every asset, unpacked under %LOCALAPPDATA%\Chromaphore\bro... | `./browser.js`, `./paths.js` |
 | 3 (editors) | `server/src/editors/docs.ts` | 257 | Google Docs: where the caret is and what is selected, as text, from facts only true of Docs (docs/DESIGN.md, "Editor modules"; measured by the lead on a real document, 2026-11-1... | `../canvas.js`, `./index.js` |
 | 3 (editors) | `server/src/editors/index.ts` | 36 | Editor modules: what an editor that draws its own text (Google Docs) shows of its caret and selection, as text. | `../canvas.js`, `./docs.js` |
 | 4 (actions) | `server/src/actions.ts` | 2073 | What each browser tool does with the custom CDP commands. | `./cdp.js`, `./browser.js`, `./canvas.js`, `./editors/index.js`, `./listing.js` |
 | 4 (actions) | `server/src/browser_tools.ts` | 175 | The tools that work on the whole browser rather than a tab: reading a URL without a tab, recording the traffic, and the fingerprint report. | `./browser.js`, `./listing.js`, `./actions.js` |
-| 5 (entrypoint) | `server/src/server.ts` | 899 | The MCP server Claude Code starts: browser tools over the Chromaphore browser's custom CDP commands. | `./actions.js`, `./browser.js`, `./browser_tools.js`, `./cdp.js`, `./video.js`, `./install.js`, `./paths.js` |
+| 5 (entrypoint) | `server/src/server.ts` | 917 | The MCP server Claude Code starts: browser tools over the Chromaphore browser's custom CDP commands. | `./actions.js`, `./browser.js`, `./browser_tools.js`, `./cdp.js`, `./video.js`, `./install.js`, `./paths.js` |
 
 ### Key exports by module
 
 - `server/src/cdp.ts`: `CdpEvent`, `ToolError`, `CdpError`, `Connection`
 - `server/src/listing.ts`: `clip`, `idOf`, `elementLine`, `formatListing`, `formatChange`, `formatQuietChange`, `settleLine`
 - `server/src/paths.ts`: `DATA_ROOT`, `PROFILES_DIR`, `TEMP_PROFILES_DIR`, `BROWSERS_DIR`, `CURRENT_FILE`, `IDS_DIR`, `COUNT_FILE`, `OLD_TEMP_PROFILES_DIR`, `OLD_CURRENT_FILE`, `Installed`, `browserExe`, `configuredBrowser`, `isTag`, `installedBrowser`, `newProfileDir`, `profileInUse`, `removeRelease`, `removePendingReleases`, `moveFromChromeleon`, `movedProfile`, `sweepPageCounts`, `removeOldRootIfEmpty`
-- `server/src/browser.ts`: `OpenOptions`, `Dialog`, `Tab`, `Browser`, `Shown`, `pageOf`, `describeEvent`, `predates`, `onActivePage`
+- `server/src/browser.ts`: `OpenOptions`, `resolveExtensions`, `resolvePlayreadySites`, `Dialog`, `Tab`, `Browser`, `Shown`, `pageOf`, `describeEvent`, `predates`, `onActivePage`
 - `server/src/launcher.ts`: (entrypoint, no exports)
 - `server/src/video.ts`: `DEFAULT_MINUTES`, `MAX_MINUTES`, `VideoSender`, `VideoStartOptions`, `VideoTimingOptions`, `eventsOf`, `resolveVideoPath`, `clock`, `VideoRecorder`
 - `server/src/canvas.ts`: `Pt`, `Run`, `Fill`, `Canvas`, `CanvasRead`, `Piece`, `Line`, `readCanvas`, `linesOf`, `canvasSection`, `canvasChange`, `normalise`, `pointOf`, `Aim`, `aim`, `caution`
@@ -66,6 +66,7 @@ Generated index of `server/src/`, `tools/`, `plugin/`, and `server/test/`.
 | `server/test/canvas_unit.mjs` | Canvas text without a browser, on made-up Page.agentCanvasText answers: what a page cannot easily be made to show. |
 | `server/test/conventions_unit.mjs` | Unit tests for tools/check_conventions.mjs and tools/map.mjs without a browser. |
 | `server/test/ids_unit.mjs` | Pure pieces of the id scheme, without a browser: the settle line leaves the browser's labels out of element names (and leaves request hosts alone), and page letters run a, b, ... |
+| `server/test/open_options_unit.mjs` | Unit tests for browser_open's extensions and software_playready_sites validation. |
 | `server/test/video_unit.mjs` | VideoRecorder and path resolution unit tests without a browser. |
 
 ## Live tests — require Chromaphore (`server/test/*.mjs`)
