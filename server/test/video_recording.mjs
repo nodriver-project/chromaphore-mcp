@@ -91,9 +91,9 @@ try {
   await sleep(1350);
 
   // Marked actions: click & type. Unmarked: observe.
-  r = await call('click', { id: btnId, quiet: true });
+  r = await call('click', { id: btnId, after: 'none' });
   check(!r.isError, 'click succeeded during recording');
-  r = await call('type', { id: boxId, text: 'hello video', exact: true, quiet: true });
+  r = await call('type', { id: boxId, text: 'hello video', exact: true, after: 'none' });
   check(!r.isError, 'type succeeded during recording');
   r = await call('observe');
   check(!r.isError, 'observe succeeded during recording');

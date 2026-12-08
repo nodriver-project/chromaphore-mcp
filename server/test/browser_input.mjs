@@ -106,7 +106,7 @@ const farPoints = async (i, j) => {
   return v;
 };
 const [fa, fb] = await farPoints(6, 19);
-r = await call('drag', { from_x: fa.x, from_y: fa.y, x: fb.x, y: fb.y, quiet: true });
+r = await call('drag', { from_x: fa.x, from_y: fa.y, x: fb.x, y: fb.y, after: 'none' });
 await sleep(300);
 const farSel = await js('window.__far.sel');
 console.log(`  drag inside a frame of another site: "${r.text.split('\n')[0]}"; the frame selected ${JSON.stringify(farSel)}`);
@@ -122,7 +122,7 @@ if (!modern) {
   // The clipboard after the page's own copy: text with its line break shown
   // as \n (the browser stores CRLF), and HTML.
   check(/^The clipboard holds no text\.\nIt holds no HTML\.$/.test(firstRead), `a new browser's clipboard is empty (${JSON.stringify(firstRead)})`);
-  await call('click', { id: ids.copy, quiet: true });
+  await call('click', { id: ids.copy, after: 'none' });
   r = await call('clipboard');
   check(/^The clipboard holds 22 character\(s\) of text, line breaks as \\n:\n"First line\\nSecond line"\nIt also holds HTML \(\d+ characters\); html: true shows it\.$/.test(r.text), `a page's copy reads with its line break as \\n, its length and its HTML (${JSON.stringify(r.text)})`);
   r = await call('clipboard', { html: true });
@@ -130,16 +130,16 @@ if (!modern) {
   // set, then a paste of it.
   r = await call('clipboard', { set: 'Set one\nSet two' });
   check(/^Put 15 character\(s\) on the browser's clipboard \(nothing was pasted\)\.\nThe clipboard holds 15 character\(s\) of text, line breaks as \\n:\n"Set one\\nSet two"\nIt holds no HTML\.$/.test(r.text), `set puts the text there and reads it back (${JSON.stringify(r.text)})`);
-  await call('click', { id: ids.a, quiet: true });
+  await call('click', { id: ids.a, after: 'none' });
   await call('eval_js', { expression: "document.getElementById('a').value = ''" });
-  r = await call('press', { keys: 'Ctrl+V', quiet: true });
+  r = await call('press', { keys: 'Ctrl+V', after: 'none' });
   const pasted = await js(`document.getElementById('a').value`);
   check(pasted === 'Set one\nSet two', `Ctrl+V pastes what was set (${JSON.stringify(pasted)})`);
 
   // A burst as one command: its keys in order and its pause, as the page saw them.
   const clear = () => call('eval_js', { expression: "document.getElementById('a').value = ''; document.getElementById('b').value = ''; window.__log.length = 0; document.getElementById('a').focus()" });
   await clear();
-  r = await call('type', { keys: ['Hello', { pause_ms: 900 }, ' wor', { bs: 2 }, 'orld', { press: 'Enter' }, 'x'], expect_focus: ids.a, quiet: true });
+  r = await call('type', { keys: ['Hello', { pause_ms: 900 }, ' wor', { bs: 2 }, 'orld', { press: 'Enter' }, 'x'], expect_focus: ids.a, after: 'none' });
   const value = await js(`document.getElementById('a').value`);
   const downs = await js(`window.__log.filter((k) => k.t === 'd' && k.key !== 'Shift')`);
   const order = downs.map((k) => k.key).join('|');

@@ -19,6 +19,7 @@ export const RANKS = {
   'editors/docs.ts': 3,
   'actions.ts': 4,
   'browser_tools.ts': 4,
+  'form.ts': 4,
   'server.ts': 5,
 };
 

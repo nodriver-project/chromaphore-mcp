@@ -34,5 +34,7 @@ jobs:
           node test/ids_unit.mjs
           node test/bursts_unit.mjs
           node test/canvas_unit.mjs
+          node test/form_unit.mjs
+          node test/open_options_unit.mjs
           node test/video_unit.mjs
           node test/conventions_unit.mjs

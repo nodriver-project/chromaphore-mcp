@@ -51,7 +51,7 @@ Statuses:
 | `Input.pickColor` | input | `wired` | `pick_color` (`actions.ts`) | Sets native colour picker inputs |
 | `Input.probeMovementPersona` | input | `excluded` | — | Internal RNG parity probe between Chromium and NoDriver4j's `MovementPersona`, not an agent tool |
 | `Input.readClipboard` | chrome-extras | `wired` | `clipboard` (`actions.ts`) | Reads the browser's private clipboard |
-| `Input.readFocusedField` | input | `wired` | `type`, `press`, `paste` (`actions.ts`, `browser.ts`) | Verifies focus (`expect_focus`) and reads focused field text for burst checks |
+| `Input.readFocusedField` | input | `wired` | `type`, `press`, `paste`, `fill_form` (`actions.ts`, `browser.ts`, `form.ts`) | Verifies focus (`expect_focus`), watches focus during `fill_form` typing, and reads focused field text for burst checks |
 | `Input.revealElement` | input | `wired` | `click`, `hover`, `type`, `select`, `scroll` (`actions.ts`) | Scrolls an element into view on the real-input path before acting |
 | `Input.scrollBy` | input | `wired` | `scroll` (`actions.ts`) | Human-timed wheel scrolling |
 | `Input.selectOptions` | input | `wired` | `select` (`actions.ts`) | Selects options in native `<select>` elements |
@@ -64,8 +64,8 @@ Statuses:
 | `Page.agentNavigateToHistoryEntry` | perception | `wired` | `navigate` (`actions.ts`) | Navigates back and forward through tab session history |
 | `Page.agentNodesAlive` | perception | `wired` | all element actions (`actions.ts`) | Checks whether previously listed element labels still exist on the active document |
 | `Page.agentReport` | perception | `excluded` | — | NoDriver combined post-action frame/layer report; MCP composes replies from `Page.agentSettle`, `Page.captureAgentSnapshot`, and `Page.agentNodesAlive` |
-| `Page.agentSettle` | perception | `wired` | all actions (`actions.ts`) | Waits for page settle after an action and reports navigation/network/DOM summary |
-| `Page.agentSettleArm` | perception | `wired` | all actions (`actions.ts`) | Arms settle tracking before dispatching an input action |
+| `Page.agentSettle` | perception | `wired` | all actions, `fill_form` (`actions.ts`, `form.ts`) | Waits for page settle after an action and reports navigation/network/DOM summary (plus `report`/`controls` census for `fill_form`) |
+| `Page.agentSettleArm` | perception | `wired` | all actions, `fill_form` (`actions.ts`, `form.ts`) | Arms settle tracking before dispatching an input action or initial form census |
 | `Page.captureAgentSnapshot` | perception | `wired` | `observe`, `view`, all actions (`actions.ts`) | Captures the structured interactive listing, dialogs, and optional JPEG viewport |
 | `Page.resolveAgentNode` | perception | `wired` | all element actions (`actions.ts`) | Resolves a listed element label to its current viewport box and live state before acting |
 | `Page.startFrameStream` | fetch-and-recording | `excluded` | — | Shared-memory live frame stream for NoDriver's desktop GUI viewer only |
@@ -107,7 +107,7 @@ Reference source: `C:\Users\leofo\IdeaProjects\NoDriver4j\src\main\java\org\nodr
 | `scroll_by`, `scroll_to_element` | `wired` | `scroll` | Element actions auto-reveal via `Input.revealElement`; `scroll` scrolls by delta |
 | `select_option` | `wired` | `select` | Native `<select>` options |
 | Native date / colour inputs | `mcp-only` | `fill_date`, `pick_color` | Wired to `Input.fillDateTime` and `Input.pickColor` |
-| `fill_form` | `excluded` | — | Batch form helper in NoDriver (paired with checkout profiles/secrets); MCP calls `type`/`select`/`click` directly |
+| `fill_form` | `wired` | `fill_form` | Fills up to 30 fields (`fields: [{ id, value, how? }]`, `exact?`, `after?`) in one call with read-back and between-field census watching; secret refs stay excluded |
 | `drag` | `wired` | `drag` | Supports element ids, `(x, y)` points, or canvas text spans |
 | `upload_file` | `wired` | `upload` | Wired to `Input.chooseFiles` |
 | `handle_dialog` | `wired` | `dialog` | Accepts or dismisses JS alert/confirm/prompt dialogs |

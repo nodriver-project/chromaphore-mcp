@@ -54,18 +54,18 @@ check(!!docBox, `the listing has the Document content textbox (${docBox})`);
 
 // 1. A click at a point: where the first line starts (the caret after
 // Ctrl+Home says where), 40 px in; the caret moves there.
-await call('press', { keys: 'Ctrl+Home', quiet: true });
+await call('press', { keys: 'Ctrl+Home', after: 'none' });
 const home = await caret();
-r = await call('click', { x: home.x + 40, y: home.y + 8, quiet: true });
+r = await call('click', { x: home.x + 40, y: home.y + 8, after: 'none' });
 let c = await caret();
 check(!r.isError && c.shown && c.y === home.y && Math.abs(c.x - (home.x + 40)) < 6, `a click at a point put the caret there (${JSON.stringify(home)} -> ${JSON.stringify(c)})`);
 check(r.text.length < 600, `quiet keeps the answer short (${r.text.length} chars)`);
-r = await call('press', { keys: 'Ctrl+End', quiet: true });
+r = await call('press', { keys: 'Ctrl+End', after: 'none' });
 
 // 2. A burst with a typo fixed on the spot, an italic word, a pause, at a set time.
 const when = Date.now() + 6000;
 const keys = ['\nBurst: Hello wrold', { bs: 4 }, 'orld and ', { press: 'Ctrl+I' }, 'italics', { press: 'Ctrl+I' }, { pause_ms: 700 }, '.'];
-r = await call('type', { keys, text: '\nBurst: Hello world and italics.', not_before: new Date(when).toISOString(), expect_focus: docBox, quiet: true, seed: 42 });
+r = await call('type', { keys, text: '\nBurst: Hello world and italics.', not_before: new Date(when).toISOString(), expect_focus: docBox, after: 'none', seed: 42 });
 const ran = /Ran from ([^\s,]+)/.exec(r.text)?.[1];
 check(!r.isError && ran && Date.parse(ran) >= when && Date.parse(ran) - when < 1500, `the burst began at not_before (${ran} vs ${new Date(when).toISOString()})`);
 // A burst whose keys do not leave its text is refused before any key.
@@ -78,11 +78,11 @@ check(/Burst: Hello world and italics\.\s*$/.test(text), `the export ends with t
 // 3. Select a word by dragging between two points on the last line, type over it.
 // The last line's left edge is the page's text start; "Burst: " is about 46 px
 // at 11 pt Arial, so the drag runs from x+0 to x+40 to take "Burst:".
-await call('press', { keys: 'Home', quiet: true });
+await call('press', { keys: 'Home', after: 'none' });
 c = await caret();
-r = await call('drag', { from_x: c.x, from_y: c.y + 8, x: c.x + 40, y: c.y + 8, quiet: true });
+r = await call('drag', { from_x: c.x, from_y: c.y + 8, x: c.x + 40, y: c.y + 8, after: 'none' });
 check(!r.isError && /Dragged from/.test(r.text), 'dragged between two points');
-r = await call('type', { text: 'Burst2:', exact: true, expect_focus: docBox, quiet: true });
+r = await call('type', { text: 'Burst2:', exact: true, expect_focus: docBox, after: 'none' });
 await new Promise((res) => setTimeout(res, 2500));
 text = await exported();
 check(/\nBurst2: Hello world and italics\.\s*$/.test(text), `typing replaced the dragged selection: ${JSON.stringify(text.slice(-50))}`);
@@ -91,10 +91,10 @@ check(/\nBurst2: Hello world and italics\.\s*$/.test(text), `typing replaced the
 r = await call('observe', { offscreen: 'none' }, 0);
 const title = /^(\w+\d+) textbox "Rename"/m.exec(r.text)?.[1];
 if (!title) throw new Error('the title box ("Rename") is not listed; stopping before any key');
-await call('click', { id: title, quiet: true });
+await call('click', { id: title, after: 'none' });
 r = await call('type', { text: 'must not land', exact: true, expect_focus: docBox });
 check(/^Nothing sent: .* does not have the keyboard focus/.test(r.text), 'expect_focus refused keys while the title box had the focus');
-r = await call('press', { keys: 'Escape', expect_focus: title, quiet: true });
+r = await call('press', { keys: 'Escape', expect_focus: title, after: 'none' });
 check(!/Nothing sent/.test(r.text), 'expect_focus let a key through to the element that had the focus');
 
 // 5. A docx export saved where asked.

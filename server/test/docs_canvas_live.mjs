@@ -53,25 +53,25 @@ r = await call('observe', { offscreen: 'full' }, 0);
 const docBox = /^(\w+\d+) textbox "Document content"/m.exec(r.text)?.[1];
 
 // A click placed by the text around it: the Docs line says where the caret is.
-r = await call('click', { text_before: 'Chromaphore ', text_after: 'test.', quiet: true });
+r = await call('click', { text_before: 'Chromaphore ', text_after: 'test.', after: 'none' });
 check(!r.isError && /Clicked between/.test(r.text), 'a click aimed by text_before and text_after');
 check(/Docs caret: after "Chromaphore " and before "test\./.test(r.text), 'the Docs line reads the caret where the click was aimed');
-r = await call('type', { text: 'Q', exact: true, expect_focus: docBox, quiet: true });
+r = await call('type', { text: 'Q', exact: true, expect_focus: docBox, after: 'none' });
 check(/Canvas text changed:/.test(r.text) && /\+ .*Chromaphore Qtest\./.test(r.text), 'the answer shows the changed line, with the marker exactly at the aimed place');
 check(/Docs caret: after "Chromaphore Q" and before "test\./.test(r.text), 'the caret is read after the typed marker');
-r = await call('press', { keys: 'Backspace', expect_focus: docBox, quiet: true });
+r = await call('press', { keys: 'Backspace', expect_focus: docBox, after: 'none' });
 check(/\+ .*Chromaphore test\./.test(r.text), 'Backspace took the marker out, and the answer shows the line as it was');
 
 // Select a word by its text: the Docs line reads it; the clipboard confirms.
-r = await call('drag', { select: 'Chromaphore', text_after: ' test.', quiet: true });
+r = await call('drag', { select: 'Chromaphore', text_after: ' test.', after: 'none' });
 check(!r.isError && /pointer drag, released/.test(r.text), 'a drag aimed by the text to select');
 check(/Docs selection: "Chromaphore" \(11 characters as drawn, on 1 line\(s\)\)\./.test(r.text), 'the Docs line reads the selection as text');
-await call('press', { keys: 'Ctrl+C', quiet: true }, 2);
+await call('press', { keys: 'Ctrl+C', after: 'none' }, 2);
 r = await call('clipboard', {}, 4);
 check(/Chromaphore/.test(r.text) && !/Chromaphore test/.test(r.text), 'the clipboard holds exactly the selected word');
 
 // The end of the document, then a dry run: nothing is typed.
-r = await call('press', { keys: 'Ctrl+End', quiet: true }, 3);
+r = await call('press', { keys: 'Ctrl+End', after: 'none' }, 3);
 check(/Docs caret: .*\(at the end of a line\)\./.test(r.text), 'the caret at the end of the document is read as at the end of a line');
 const keys = ['\nLive: abd', { bs: 1 }, 'c', { press: 'Ctrl+I' }, ' it', { press: 'Ctrl+I' }, { pause_ms: 300 }, '!'];
 r = await call('type', { keys, text: '\nLive: abc it!', dry_run: true }, 4);
@@ -82,7 +82,7 @@ check(!r.isError && !!dry && !!seedUsed && !/Canvas text changed/.test(r.text), 
 // The burst itself, with that seed, a start time, the focus watched and a key log.
 const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'docs-live-')), 'keys.jsonl');
 const when = Date.now() + 5000;
-r = await call('type', { keys, text: '\nLive: abc it!', seed: Number(seedUsed), not_before: new Date(when).toISOString(), expect_focus: docBox, key_log: log, quiet: true }, 10);
+r = await call('type', { keys, text: '\nLive: abc it!', seed: Number(seedUsed), not_before: new Date(when).toISOString(), expect_focus: docBox, key_log: log, after: 'none' }, 10);
 check(!r.isError && /one schedule/.test(r.text) && /\+ .*Live: abc it!/.test(r.text), 'a burst played as one command, and its line read back off the canvas');
 check(/Docs caret: after ".*Live: abc it!" and before ""/.test(r.text), 'the caret is read after the burst');
 const logged = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
@@ -91,18 +91,18 @@ check(logged.length === 1 && logged[0].events.length > 10 && logged[0].startEpoc
 
 // The clipboard set, then pasted.
 await call('clipboard', { set: ' Pasted from the clipboard.' }, 3);
-r = await call('press', { keys: 'Ctrl+V', expect_focus: docBox, quiet: true }, 6);
+r = await call('press', { keys: 'Ctrl+V', expect_focus: docBox, after: 'none' }, 6);
 check(/\+ .*Live: abc it! Pasted from the clipboard\./.test(r.text), 'text set on the clipboard pasted with Ctrl+V');
 
 // The title box takes the focus: keys for the document are refused, and the Docs line says no caret shows.
 r = await call('observe', { offscreen: 'none' }, 0);
 const title = /^(\w+\d+) textbox "Rename"/m.exec(r.text)?.[1];
 if (title) {
-  r = await call('click', { id: title, quiet: true }, 3);
+  r = await call('click', { id: title, after: 'none' }, 3);
   check(/^Docs caret: .* The document does not have the keyboard focus: keys would not go there\.$/m.test(r.text), 'with the title box focused the Docs line says the document lacks the keyboard');
   r = await call('type', { text: 'must not land', exact: true, expect_focus: docBox }, 3);
   check(/Nothing sent: .* does not have the keyboard focus/.test(r.text) && /Rename/.test(r.text), 'expect_focus refused keys while the title box had the focus, and named it');
-  await call('press', { keys: 'Escape', quiet: true }, 2);
+  await call('press', { keys: 'Escape', after: 'none' }, 2);
 }
 await sleep(1500);
 await call('browser_close', {}, 1);

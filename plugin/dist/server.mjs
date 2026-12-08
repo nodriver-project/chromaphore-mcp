@@ -15750,9 +15750,9 @@ function partPattern(schema) {
   const inner = def.innerType ?? schema._zod.innerType;
   if (inner) {
     const before = inner._zod.pattern?.source;
-    const after = partPattern(inner);
-    if (own2 && before && after && after !== before) {
-      return own2.replace(cleanRegex(before), () => cleanRegex(after));
+    const after2 = partPattern(inner);
+    if (own2 && before && after2 && after2 !== before) {
+      return own2.replace(cleanRegex(before), () => cleanRegex(after2));
     }
     return own2;
   }
@@ -37170,11 +37170,11 @@ var VideoRecorder = class {
       }
       try {
         const at3 = await this.holdLocked("agent", pause2, -1);
-        const shown2 = at3 === -2 ? await this.statusTime() : at3;
+        const shown3 = at3 === -2 ? await this.statusTime() : at3;
         if (!pause2 && this.cutIdle && this.holds.has("idle")) {
-          return `Resumed${this.atClause(shown2)}; with idle cut it records again from the next action.`;
+          return `Resumed${this.atClause(shown3)}; with idle cut it records again from the next action.`;
         }
-        return `${pause2 ? "Paused" : "Resumed"}${this.atClause(shown2)}.`;
+        return `${pause2 ? "Paused" : "Resumed"}${this.atClause(shown3)}.`;
       } catch (e) {
         const err = classifyError(e);
         if (err.kind === "refused") {
@@ -38548,10 +38548,10 @@ function pointOf(at3) {
   const bottom = { x: lb.x + (rb.x - lb.x) * f, y: lb.y + (rb.y - lb.y) * f };
   return { x: (top.x + bottom.x) / 2, y: (top.y + bottom.y) / 2 };
 }
-function aim(lines, before, middle, after, what) {
+function aim(lines, before, middle, after2, what) {
   const b = normalise(before ?? "");
   const m = middle === void 0 ? null : normalise(middle);
-  const a = normalise(after ?? "");
+  const a = normalise(after2 ?? "");
   if (m !== null && !m.trim()) throw new ToolError("select names no text to select.");
   if (m === null && !b.trim() && !a.trim()) throw new ToolError("Give text_before or text_after (at least one) with text the canvas shows.");
   const flow = flowOf(lines);
@@ -38703,8 +38703,8 @@ function selectionLine(m, fills) {
   const sorted = [...parts.values()].sort((a, b) => a.y - b.y);
   const whole = sorted.map((p) => p.text).join("\n");
   const n = sorted.reduce((s, p) => s + p.text.length, 0);
-  const shown2 = whole.length > MAX_SELECTION ? whole.slice(0, MAX_SELECTION - 1) + "\u2026" : whole;
-  const out = [`Docs selection: ${q(shown2)} (${n} characters as drawn, on ${sorted.length} line(s)).`];
+  const shown3 = whole.length > MAX_SELECTION ? whole.slice(0, MAX_SELECTION - 1) + "\u2026" : whole;
+  const out = [`Docs selection: ${q(shown3)} (${n} characters as drawn, on ${sorted.length} line(s)).`];
   const ends = sorted.flatMap((p, i) => p.pastEnd ? [i + 1] : []);
   if (ends.length) {
     out[0] += sorted.length === 1 ? " The space or break at the end of its line is selected too." : ` The space or break at the end of line${ends.length > 1 ? "s" : ""} ${ends.join(", ")} of it is selected too.`;
@@ -38836,17 +38836,17 @@ function formatListing(snap, tabId, letters, printed) {
   let size = lines.join("\n").length;
   const skip = redundantLabels(snap.elements);
   const listed = snap.elements.filter((e) => !skip.has(e.agentNodeId));
-  let shown2 = 0;
+  let shown3 = 0;
   for (const e of listed) {
     const line = elementLine(e, snap.viewport, letters, snap.layers);
     if (size + line.length > MAX_LISTING_CHARS) break;
     lines.push(line);
     printed?.(e);
     size += line.length + 1;
-    shown2++;
+    shown3++;
   }
-  if (shown2 < listed.length) {
-    lines.push(`\u2026 ${listed.length - shown2} more not shown (observe with offscreen "none" lists only the view).`);
+  if (shown3 < listed.length) {
+    lines.push(`\u2026 ${listed.length - shown3} more not shown (observe with offscreen "none" lists only the view).`);
   }
   if (!snap.elements.length) lines.push("(nothing listed)");
   lines.push(...heardLines(snap));
@@ -38890,8 +38890,8 @@ function formatChange(snap, tabId, letters, printed) {
       const to = new Set(c.toStates ?? []);
       const gained = [...to].filter((s) => !from.has(s) && !QUIET_STATES.has(s));
       const lost = [...from].filter((s) => !to.has(s) && !QUIET_STATES.has(s));
-      const words = [...gained.map((s) => `now ${s}`), ...lost.map((s) => `no longer ${s}`)];
-      if (words.length) lines.push(`~ ${who}: ${words.join(", ")}`);
+      const words2 = [...gained.map((s) => `now ${s}`), ...lost.map((s) => `no longer ${s}`)];
+      if (words2.length) lines.push(`~ ${who}: ${words2.join(", ")}`);
     } else {
       lines.push(`~ ${who}: ${c.what} ${JSON.stringify(clip(c.from ?? "", 80))} \u2192 ${JSON.stringify(clip(c.to ?? "", 80))}`);
     }
@@ -38911,7 +38911,19 @@ function formatChange(snap, tabId, letters, printed) {
 function formatQuietChange(snap, letters) {
   const d = snap.delta;
   if (!d || snap.baseline === false) {
-    return "The page is not comparable with its last listing (a new document, or a listing too old); call observe to list it.";
+    const lines2 = [];
+    if (snap.url) lines2.push(`URL now ${snap.url}`);
+    if (snap.title) lines2.push(`Title now ${JSON.stringify(clip(snap.title, 100))}`);
+    for (const l of snap.layers ?? []) {
+      lines2.push(
+        `Open on top: ${l.kind} ${JSON.stringify(clip(l.name, 80))}${l.blocking ? " (blocks the page behind it)" : ""}.`
+      );
+    }
+    lines2.push(...heardLines(snap));
+    lines2.push(
+      "The page is not comparable with its last listing (a new document, or a listing too old); call observe to list it."
+    );
+    return lines2.join("\n");
   }
   const id2 = (label) => idOf(label, letters) ?? "(no id)";
   const lines = [];
@@ -38923,7 +38935,7 @@ function formatQuietChange(snap, letters) {
   }
   for (const l of d.layersClosed ?? []) lines.push(`Closed: ${l.kind} ${JSON.stringify(clip(l.name, 80))}`);
   const n = (d.added?.length ?? 0) + (d.removed?.length ?? 0) + (d.changed?.length ?? 0);
-  if (n) lines.push(`${n} element change(s) not listed (quiet); observe lists the page.`);
+  if (n) lines.push(`${n} element change(s) not listed (after: "none"); observe lists the page.`);
   if (d.focus) lines.push(d.focus.label ? `Focus on ${id2(d.focus.label)}` : "Focus left the listed elements");
   if (d.scroll) lines.push(`Scrolled to ${d.scroll.x},${d.scroll.y}`);
   lines.push(...heardLines(snap));
@@ -39014,9 +39026,9 @@ function remember(tab, snap, opts = DEFAULT_LISTING_OPTIONS) {
   tab.letters = tab.browser.lettersFor(tab.targetId, snap.documentId);
   tab.lastListingId = snap.listingId;
   tab.lastListingOptions = { ...opts };
-  const shown2 = pageOf(tab.letters)?.shown;
+  const shown3 = pageOf(tab.letters)?.shown;
   for (const e of snap.elements ?? []) {
-    if (shown2 && e.label && shown2.has(e.label)) shown2.set(e.label, { role: e.role, name: e.name, reads: e.reads });
+    if (shown3 && e.label && shown3.has(e.label)) shown3.set(e.label, { role: e.role, name: e.name, reads: e.reads });
   }
   tab.viewport = { width: snap.viewport.width, height: snap.viewport.height };
   return keepImage(snap.screenshot, {
@@ -39078,11 +39090,15 @@ async function canvasAfter(tab, wholeListing) {
   keepCanvas(tab, c.lines, editor);
   return [...canvasChange(before.lines, c.lines), ...editor ?? []];
 }
-async function afterAction(tab, said, outcome, quiet2 = false) {
+async function afterAction(tab, said, outcome, after2 = "changes") {
   const lines = [...said];
   for (const ev of outcome?.events ?? []) lines.push(`It led to ${describeEvent(ev)}.`);
   const work = (async () => {
     const report = await settle2(tab, outcome?.actionId);
+    if (after2 === "full") {
+      const captured2 = await capture(tab, {});
+      return { report, snap: captured2.snap, opts: captured2.opts };
+    }
     const opts = tab.lastListingId ? tab.lastListingOptions : DEFAULT_LISTING_OPTIONS;
     const nonDefault = opts.offscreenMode !== DEFAULT_LISTING_OPTIONS.offscreenMode || opts.scope !== DEFAULT_LISTING_OPTIONS.scope;
     let captured = await capture(tab, tab.lastListingId ? { since: tab.lastListingId, ...opts } : {});
@@ -39096,8 +39112,8 @@ async function afterAction(tab, said, outcome, quiet2 = false) {
   const unsettled = settleLine(r.report);
   if (unsettled) lines.push(unsettled);
   const id2 = remember(tab, r.snap, r.opts);
-  const whole = !quiet2 && (!r.snap.delta || r.snap.baseline === false);
-  const change = quiet2 ? formatQuietChange(r.snap, tab.letters) : formatChange(r.snap, tab.id, tab.letters, shownOn(tab));
+  const whole = after2 === "full" || after2 === "changes" && (!r.snap.delta || r.snap.baseline === false);
+  const change = after2 === "full" ? formatListing(r.snap, tab.id, tab.letters, shownOn(tab)) : after2 === "none" ? formatQuietChange(r.snap, tab.letters) : formatChange(r.snap, tab.id, tab.letters, shownOn(tab));
   lines.push(...noticesOf(tab), "", change, ...await canvasAfter(tab, whole));
   return withSnapshotId(lines.join("\n"), id2);
 }
@@ -39162,13 +39178,13 @@ async function resolve(tab, id2) {
   return { backendNodeId: node2.backendNodeId, frameId: node2.localRootFrameId, label: id2 };
 }
 function shownOn(tab) {
-  const shown2 = pageOf(tab.letters)?.shown;
+  const shown3 = pageOf(tab.letters)?.shown;
   return (e) => {
-    if (shown2 && e.label) shown2.set(e.label, { role: e.role, name: e.name, reads: e.reads });
+    if (shown3 && e.label) shown3.set(e.label, { role: e.role, name: e.name, reads: e.reads });
   };
 }
-function idRefusal(id2, life, shown2, label) {
-  const seen = shown2.get(label);
+function idRefusal(id2, life, shown3, label) {
+  const seen = shown3.get(label);
   const what = described(seen ?? life);
   switch (life.state) {
     case "elsewhere":
@@ -39197,7 +39213,7 @@ function idRefusal(id2, life, shown2, label) {
   }
   if (seen && life.reads && !stillReads(seen, life.reads)) {
     const was = seen.reads ? described({ role: seen.role, name: headOf(seen.reads) }) : what;
-    shown2.set(label, { role: life.role, name: headOf(life.reads), reads: life.reads });
+    shown3.set(label, { role: life.role, name: headOf(life.reads), reads: life.reads });
     return `${id2} was ${was} when you saw it; it now reads "${headOf(life.reads)}". Call observe if the page has moved on, or act on what it is now.`;
   }
   return null;
@@ -39529,7 +39545,7 @@ async function click(tab, id2, opts = {}) {
   const r = await moveTo(tab, t, end, modifierBits(opts.modifiers));
   if (r.outcome !== "clicked") return refusal("click", t, r);
   const landed = r.hit ? ` (the press landed on ${r.hit})` : "";
-  return afterAction(tab, [`Clicked ${id2}${landed}.`], r.actionOutcome, opts.quiet);
+  return afterAction(tab, [`Clicked ${id2}${landed}.`], r.actionOutcome, opts.after);
 }
 async function clickAt(tab, p, opts = {}) {
   assertNoDialog(tab);
@@ -39538,23 +39554,23 @@ async function clickAt(tab, p, opts = {}) {
   const r = await moveToPoint(tab, p, end, modifierBits(opts.modifiers));
   if (r.outcome !== "clicked") return pointRefusal("click at", p, r);
   const times = (opts.count ?? 1) > 1 ? ` ${opts.count} times` : "";
-  return afterAction(tab, [`Clicked at ${at2(p)}${times}.`], r.actionOutcome, opts.quiet);
+  return afterAction(tab, [`Clicked at ${at2(p)}${times}.`], r.actionOutcome, opts.after);
 }
-async function hover(tab, id2) {
+async function hover(tab, id2, opts = {}) {
   assertNoDialog(tab);
   const t = await resolve(tab, id2);
   const hidden = await reveal(tab, t);
   if (hidden) return `Not hovered. ${hidden}`;
   const r = await moveTo(tab, t);
   if (r.outcome !== "arrived") return refusal("hover over", t, r);
-  return afterAction(tab, [`The pointer is on ${id2}.`]);
+  return afterAction(tab, [`The pointer is on ${id2}.`], r.actionOutcome, opts.after);
 }
-async function hoverAt(tab, p) {
+async function hoverAt(tab, p, opts = {}) {
   assertNoDialog(tab);
   await checkPoint(tab, p);
   const r = await moveToPoint(tab, p);
   if (r.outcome !== "arrived") return pointRefusal("move to", p, r);
-  return afterAction(tab, [`The pointer is at ${at2(p)}.`]);
+  return afterAction(tab, [`The pointer is at ${at2(p)}.`], r.actionOutcome, opts.after);
 }
 function quoted(s) {
   const t = normalise(s);
@@ -39567,31 +39583,31 @@ function placeWords(p) {
 function textsWords(...parts) {
   return parts.filter((x) => x !== void 0).map(quoted).join(" then ");
 }
-async function aimAt(tab, before, middle, after, feature) {
+async function aimAt(tab, before, middle, after2, feature) {
   if (!tab.browser.modern) throw new ToolError(predates(feature));
   const lines = linesOf(await readCanvas(tab));
-  const aims = aim(lines, before, middle, after, textsWords(before, middle, after));
+  const aims = aim(lines, before, middle, after2, textsWords(before, middle, after2));
   for (const a of aims) await checkPoint(tab, a.point);
   return { points: aims.map((a) => a.point), caution: caution(aims) };
 }
 async function clickText(tab, place2, opts = {}) {
   assertNoDialog(tab);
-  const words = placeWords(place2);
+  const words2 = placeWords(place2);
   const { points, caution: caution2 } = await aimAt(tab, place2.before, void 0, place2.after, "aiming by text");
   const p = points[0];
   const end = { action: "click", button: opts.button ?? "left", clickCount: opts.count ?? 1 };
   const r = await moveToPoint(tab, p, end, modifierBits(opts.modifiers));
-  if (r.outcome !== "clicked") return pointRefusal(`click ${words} at`, p, r);
+  if (r.outcome !== "clicked") return pointRefusal(`click ${words2} at`, p, r);
   const times = (opts.count ?? 1) > 1 ? ` ${opts.count} times` : "";
-  return afterAction(tab, [`Clicked ${words} at ${at2(p)}${times}.`, ...caution2 ? [caution2] : []], r.actionOutcome, opts.quiet);
+  return afterAction(tab, [`Clicked ${words2} at ${at2(p)}${times}.`, ...caution2 ? [caution2] : []], r.actionOutcome, opts.after);
 }
-async function hoverText(tab, place2) {
+async function hoverText(tab, place2, opts = {}) {
   assertNoDialog(tab);
-  const words = placeWords(place2);
+  const words2 = placeWords(place2);
   const { points, caution: caution2 } = await aimAt(tab, place2.before, void 0, place2.after, "aiming by text");
   const r = await moveToPoint(tab, points[0]);
-  if (r.outcome !== "arrived") return pointRefusal(`move ${words} at`, points[0], r);
-  return afterAction(tab, [`The pointer is ${words} at ${at2(points[0])}.`, ...caution2 ? [caution2] : []]);
+  if (r.outcome !== "arrived") return pointRefusal(`move ${words2} at`, points[0], r);
+  return afterAction(tab, [`The pointer is ${words2} at ${at2(points[0])}.`, ...caution2 ? [caution2] : []], r.actionOutcome, opts.after);
 }
 async function releaseIfDown(tab, r) {
   if (!r.buttonDown) return null;
@@ -39621,8 +39637,8 @@ async function clipboard(tab, opts) {
   const text2 = String(r.text ?? "").replace(/\r\n?/g, "\n");
   if (!text2) lines.push("The clipboard holds no text.");
   else {
-    const shown2 = text2.length > MAX_CLIP_TEXT ? `${text2.slice(0, MAX_CLIP_TEXT)}` : text2;
-    lines.push(`The clipboard holds ${text2.length} character(s) of text, line breaks as \\n:`, JSON.stringify(shown2) + (shown2.length < text2.length ? ` \u2026 (${text2.length - shown2.length} more characters)` : ""));
+    const shown3 = text2.length > MAX_CLIP_TEXT ? `${text2.slice(0, MAX_CLIP_TEXT)}` : text2;
+    lines.push(`The clipboard holds ${text2.length} character(s) of text, line breaks as \\n:`, JSON.stringify(shown3) + (shown3.length < text2.length ? ` \u2026 (${text2.length - shown3.length} more characters)` : ""));
   }
   if (r.html !== void 0 && r.html !== null) {
     lines.push(`It also holds HTML (${r.html.length} characters)${opts.html ? ":" : "; html: true shows it."}`);
@@ -39817,8 +39833,8 @@ async function type(tab, opts) {
       said.push(keyTimesLine(opts.notBefore, m.r) ?? timesLine(opts.notBefore, began, Date.now()));
     }
     if (logged) said.push(logged);
-    if (m.stopped) return keepAccount(said, () => afterAction(tab, said, outcome, opts.quiet));
-    return afterAction(tab, said, outcome, opts.quiet);
+    if (m.stopped) return keepAccount(said, () => afterAction(tab, said, outcome, opts.after));
+    return afterAction(tab, said, outcome, opts.after);
   }
   const seed = opts.seed ?? randomInt(0, 2 ** 47);
   const keystrokes = async (text2, typos, part, readBack) => {
@@ -39872,8 +39888,8 @@ async function type(tab, opts) {
     said.push("Pressed Enter.");
   }
   if (opts.notBefore !== void 0) said.push(timesLine(opts.notBefore, began, Date.now()));
-  if (failed) return keepAccount(said, () => afterAction(tab, said, outcome, opts.quiet));
-  return afterAction(tab, said, outcome, opts.quiet);
+  if (failed) return keepAccount(said, () => afterAction(tab, said, outcome, opts.after));
+  return afterAction(tab, said, outcome, opts.after);
 }
 async function cancellable(tab, signal, call) {
   if (!signal) return call;
@@ -40213,7 +40229,7 @@ async function press(tab, keys, times = 1, opts = {}) {
   }
   const said = [`Pressed ${keys}${times > 1 ? ` ${times} times` : ""}.`];
   if (opts.notBefore !== void 0) said.push(timesLine(opts.notBefore, began, Date.now()));
-  return afterAction(tab, said, outcome, opts.quiet);
+  return afterAction(tab, said, outcome, opts.after);
 }
 async function scroll(tab, opts) {
   assertNoDialog(tab);
@@ -40241,7 +40257,7 @@ async function scroll(tab, opts) {
   };
   const said = [SAID[r.outcome] ?? `Not scrolled: ${r.outcome}${r.hit ? ` (${r.hit})` : ""}${r.reason ? `, ${r.reason}` : ""}.`];
   if (r.movedOver) said.push(`The hand moved over ${r.movedOver} to find something that scrolls.`);
-  return afterAction(tab, said, r.actionOutcome, opts.quiet);
+  return afterAction(tab, said, r.actionOutcome, opts.after);
 }
 function withScheme(url2) {
   return /^[a-z][a-z0-9+.-]*:/i.test(url2) ? url2 : `https://${url2}`;
@@ -40274,27 +40290,39 @@ async function navigate(tab, opts) {
   } finally {
     tab.navigationReplaced();
   }
+  const mode = opts.after ?? "changes";
   const lines = [said];
   const r = await tab.untilDialog(
     (async () => {
       const report = await settle2(tab, armId);
-      const { snap, opts: opts2 } = await capture(tab, {});
-      return { report, snap, opts: opts2 };
+      if (mode === "full") {
+        const { snap, opts: capOpts2 } = await capture(tab, {});
+        return { report, snap, opts: capOpts2 };
+      }
+      const capOpts = tab.lastListingId ? { since: tab.lastListingId, ...tab.lastListingOptions } : {};
+      let captured = await capture(tab, capOpts);
+      const nonDefault = tab.lastListingId !== null && (tab.lastListingOptions.offscreenMode !== DEFAULT_LISTING_OPTIONS.offscreenMode || tab.lastListingOptions.scope !== DEFAULT_LISTING_OPTIONS.scope);
+      if (nonDefault && (!captured.snap.delta || captured.snap.baseline === false)) {
+        captured = await capture(tab, {});
+      }
+      return { report, snap: captured.snap, opts: captured.opts };
     })()
   );
   if (r === "dialog") return [...lines, ...noticesOf(tab), dialogLine(tab)].join("\n");
   const unsettled = settleLine(r.report);
   if (unsettled) lines.push(unsettled);
   const id2 = remember(tab, r.snap, r.opts);
-  lines.push(...noticesOf(tab), "", formatListing(r.snap, tab.id, tab.letters, shownOn(tab)), ...await canvasListing(tab));
+  const whole = mode === "full" || mode === "changes" && (!r.snap.delta || r.snap.baseline === false);
+  const body = mode === "full" ? formatListing(r.snap, tab.id, tab.letters, shownOn(tab)) : mode === "none" ? formatQuietChange(r.snap, tab.letters) : formatChange(r.snap, tab.id, tab.letters, shownOn(tab));
+  lines.push(...noticesOf(tab), "", body, ...await canvasAfter(tab, whole));
   return withSnapshotId(lines.join("\n"), id2);
 }
-async function answerDialog(tab, accept, text2) {
+async function answerDialog(tab, accept, text2, after2) {
   if (!tab.dialog) return "No dialog is open.";
   const d = tab.dialog;
   await tab.send("Page.handleJavaScriptDialog", { accept, ...text2 !== void 0 ? { promptText: text2 } : {} });
   tab.dialog = null;
-  return afterAction(tab, [`${accept ? "Accepted" : "Dismissed"} the ${d.type} dialog ${JSON.stringify(d.message)}.`]);
+  return afterAction(tab, [`${accept ? "Accepted" : "Dismissed"} the ${d.type} dialog ${JSON.stringify(d.message)}.`], void 0, after2);
 }
 async function screenshot(tab, file2, fullPage = false) {
   assertNoDialog(tab);
@@ -40338,7 +40366,7 @@ async function handCommand(tab, id2, method, params, done, timeoutMs = 7e4) {
   const parts = [r.outcome, r.reason, r.part && `part ${r.part}`, r.path && `path ${r.path}`, r.hit && `at ${r.hit}`];
   return { r, t, refused: `Not done on ${id2}: ${parts.filter(Boolean).join(", ")}.` };
 }
-async function select(tab, id2, values) {
+async function select(tab, id2, values, after2) {
   const { r, refused } = await handCommand(tab, id2, "Input.selectOptions", { values }, ["picked", "already"]);
   if (refused) {
     const options = r?.options?.length ? ` Its options: ${r.options.join("; ")}${r.optionCount > r.options.length ? " \u2026" : ""}.` : "";
@@ -40347,24 +40375,24 @@ async function select(tab, id2, values) {
   }
   const picked = r.selected.map((o) => JSON.stringify(o.text)).join(", ") || "nothing";
   const said = r.outcome === "already" ? `${id2} already showed ${picked}.` : `Selected ${picked} in ${id2} (by ${r.way}).`;
-  return afterAction(tab, [said], r.actionOutcome);
+  return afterAction(tab, [said], r.actionOutcome, after2);
 }
-async function fillDate(tab, id2, value) {
+async function fillDate(tab, id2, value, after2) {
   const { r, refused } = await handCommand(tab, id2, "Input.fillDateTime", { value }, ["filled", "already"]);
   if (refused) return refused;
-  return afterAction(tab, [r.outcome === "already" ? `${id2} already held ${value}.` : `Filled ${id2} with ${value}.`], r.actionOutcome);
+  return afterAction(tab, [r.outcome === "already" ? `${id2} already held ${value}.` : `Filled ${id2} with ${value}.`], r.actionOutcome, after2);
 }
-async function pickColor(tab, id2, value) {
+async function pickColor(tab, id2, value, after2) {
   const { r, refused } = await handCommand(tab, id2, "Input.pickColor", { value }, ["picked", "already"]);
   if (refused) return refused;
-  return afterAction(tab, [r.outcome === "already" ? `${id2} already held ${value}.` : `Picked ${value} in ${id2}.`], r.actionOutcome);
+  return afterAction(tab, [r.outcome === "already" ? `${id2} already held ${value}.` : `Picked ${value} in ${id2}.`], r.actionOutcome, after2);
 }
-async function upload(tab, id2, files) {
+async function upload(tab, id2, files, after2) {
   const absolute = files.map((f) => path4.resolve(f));
   const { r, refused } = await handCommand(tab, id2, "Input.chooseFiles", { files: absolute }, ["chosen"], 13e4);
   if (refused) return refused + (r?.opener ? ` Try the element that opens it: ${r.opener}.` : "");
   const field = r.field ? ` (${r.field}${r.accept ? `, accepts ${r.accept}` : ""})` : "";
-  return afterAction(tab, [`Chose ${absolute.length} file(s) for ${id2}${field}.`], r.actionOutcome);
+  return afterAction(tab, [`Chose ${absolute.length} file(s) for ${id2}${field}.`], r.actionOutcome, after2);
 }
 function dragFailed(r) {
   return `Not dragged: ${r.outcome}${r.reason ? `, ${r.reason}` : ""}${r.putBack ? " (let go where it was grabbed)" : ""}.`;
@@ -40404,13 +40432,13 @@ ${released}` : failed;
   if (r.kind === "native") {
     said.push("The page took the press as a native drag: what was under it (text already selected, a link, an image or a draggable element) was dragged, and no new selection was made.");
   }
-  return afterAction(tab, said, r.actionOutcome, opts.quiet);
+  return afterAction(tab, said, r.actionOutcome, opts.after);
 }
 async function dragText(tab, sel, opts) {
   assertNoDialog(tab);
   const { points, caution: caution2 } = await aimAt(tab, sel.before, sel.select, sel.after, "selecting by text");
   const [a, b] = points;
-  return dragFromPoint(tab, a, { x: b.x, y: b.y, modifiers: opts.modifiers, quiet: opts.quiet }, { first: `Dragged over ${quoted(sel.select)} from ${at2(a)} to ${at2(b)}`, extra: caution2 });
+  return dragFromPoint(tab, a, { x: b.x, y: b.y, modifiers: opts.modifiers, after: opts.after }, { first: `Dragged over ${quoted(sel.select)} from ${at2(a)} to ${at2(b)}`, extra: caution2 });
 }
 async function drag(tab, opts) {
   assertNoDialog(tab);
@@ -40451,7 +40479,7 @@ ${released}` : dragFailed(r);
     said.push(`Its place in its list: ${r.grabIndexBefore} \u2192 ${r.grabIndexAfter} of ${r.siblingCount}.`);
   }
   if (r.valueBefore !== void 0) said.push(`Its value: ${r.valueBefore} \u2192 ${r.valueAfter}.`);
-  return afterAction(tab, said, r.actionOutcome, opts.quiet);
+  return afterAction(tab, said, r.actionOutcome, opts.after);
 }
 async function paste(tab, text2, id2, opts = {}) {
   assertNoDialog(tab);
@@ -40473,7 +40501,7 @@ async function paste(tab, text2, id2, opts = {}) {
   const landed = r.fieldAfter?.contains !== false ? "" : r.fieldAfter?.length === 0 ? " The field is empty afterwards: the paste did not land, or the page keeps its text elsewhere (as Google Docs does)." : " The field does not hold the text afterwards.";
   const said = [`Pasted ${text2.length} character(s)${id2 ? ` into ${id2}` : ""}${where}.${landed}`];
   if (opts.notBefore !== void 0) said.push(timesLine(opts.notBefore, began, Date.now()));
-  return afterAction(tab, said, r.actionOutcome, opts.quiet);
+  return afterAction(tab, said, r.actionOutcome, opts.after);
 }
 
 // src/browser_tools.ts
@@ -40524,7 +40552,7 @@ async function fetchUrl(b, o) {
   }
   const body = r.markdown ?? r.text ?? "";
   const max = o.max_chars ?? 4e4;
-  let shown2 = body;
+  let shown3 = body;
   if (body.length > max) {
     const file2 = path5.join(b.profile, "fetched", `${stamp2()}.${r.markdown ? "md" : "txt"}`);
     let rest;
@@ -40535,12 +40563,12 @@ async function fetchUrl(b, o) {
     } catch (e) {
       rest = `they could not be kept in ${file2} (${errWords(e)})`;
     }
-    shown2 = `${body.slice(0, max)}
+    shown3 = `${body.slice(0, max)}
 
 \u2026 ${body.length - max} more characters; ${rest}`;
   }
   const parts = [head.join("\n")];
-  if (shown2) parts.push(shown2);
+  if (shown3) parts.push(shown3);
   if (o.links && r.links?.length) {
     const links = r.links.slice(0, 300).map((l) => `${clip(l.text, 80) || "(no text)"} \u2192 ${l.url} [${l.region}]`);
     parts.push(`Links (${r.links.length}${r.links.length > 300 ? ", first 300" : ""}):
@@ -40612,6 +40640,1309 @@ async function fingerprint(b, full = false) {
     `WebRTC: ${f.network?.webrtc?.spoofed ? `reports ${f.network.webrtc.ip4 ?? ""}` : "real addresses"}`
   ];
   return lines.join("\n");
+}
+
+// src/form.ts
+var MAX_FIELDS = 30;
+var PASTE_ABOVE_CHARS = 200;
+var FAMILIAR_TYPING_SPEED = 1.7;
+var TIME_BUDGET_MS = 15e4;
+var SHOWN_VALUE_CHARS = 40;
+var TRANSIENT_LAYERS = /* @__PURE__ */ new Set(["menu", "listbox", "popover", "picker"]);
+function validateFields(fields) {
+  if (!Array.isArray(fields) || fields.length === 0) {
+    throw new ToolError("fill_form was given no fields. Nothing was filled.");
+  }
+  if (fields.length > MAX_FIELDS) {
+    throw new ToolError(
+      `fill_form takes at most ${MAX_FIELDS} fields per call; this had ${fields.length}. Split it. Nothing was filled.`
+    );
+  }
+  const out = [];
+  for (let i = 0; i < fields.length; i++) {
+    const f = fields[i];
+    const id2 = typeof f?.id === "string" ? f.id.trim() : "";
+    if (!id2) throw new ToolError(`Field ${i + 1} has no id. Nothing was filled.`);
+    if (typeof f.value !== "string") {
+      throw new ToolError(`Field ${i + 1} (${id2}) has no string value. Nothing was filled.`);
+    }
+    const how = f.how ?? "auto";
+    if (how !== "auto" && how !== "keys" && how !== "paste") {
+      throw new ToolError(`Field ${id2} has how "${String(how)}"; it must be auto, keys or paste. Nothing was filled.`);
+    }
+    out.push({ index: i, id: id2, value: f.value, how });
+  }
+  return out;
+}
+function classifyControl(r) {
+  switch (r.tag) {
+    case "select":
+      return "select";
+    case "textarea":
+      return "text";
+    case "input":
+      switch (r.type) {
+        case "checkbox":
+          return "check";
+        case "radio":
+          return "radio";
+        case "file":
+          return "file";
+        case "date":
+        case "time":
+        case "datetime-local":
+        case "month":
+        case "week":
+          return "datetime";
+        case "color":
+          return "color";
+        case "range":
+          return "range";
+        case "hidden":
+        case "submit":
+        case "button":
+        case "reset":
+        case "image":
+          return "unsupported";
+        default:
+          return "text";
+      }
+    default:
+      if (r.role === "checkbox" || r.role === "switch") return "check";
+      if (r.role === "radio") return "radio";
+      if (r.editable) return "editable";
+      return "unsupported";
+  }
+}
+function kindNameOf(r) {
+  switch (classifyControl(r)) {
+    case "select":
+      return "select";
+    case "check":
+      return "checkbox";
+    case "radio":
+      return "radio";
+    case "file":
+      return "file input";
+    case "editable":
+      return "editor";
+    case "datetime":
+    case "color":
+    case "range":
+      return `${r.type} input`;
+    case "text":
+      return r.tag === "textarea" ? "textarea" : "textbox";
+    case "unsupported":
+      return r.role ? `<${r.tag} role=${r.role}>` : `<${r.tag}>`;
+  }
+}
+function alnum(s) {
+  return s.replace(/[^\p{L}\p{N}]/gu, "");
+}
+function compareValue(wanted, got, exactCase = false) {
+  const actual = got ?? "";
+  if (!actual) return wanted === "" ? "exact" : "empty";
+  if (actual === wanted) return "exact";
+  if (exactCase) return "mismatch";
+  const w = wanted.trim().replace(/\s+/g, " ");
+  const g = actual.trim().replace(/\s+/g, " ");
+  if (w.toLowerCase() === g.toLowerCase()) return "exact";
+  const wa = alnum(w);
+  const ga = alnum(g);
+  if (wa && wa.toLowerCase() === ga.toLowerCase()) return "reformatted";
+  if (w && g.toLowerCase().includes(w.toLowerCase())) return "contains";
+  return "mismatch";
+}
+function parseBoolean(v) {
+  switch (v.trim().toLowerCase()) {
+    case "true":
+    case "yes":
+    case "on":
+    case "checked":
+    case "1":
+    case "check":
+      return true;
+    case "false":
+    case "no":
+    case "off":
+    case "unchecked":
+    case "0":
+    case "uncheck":
+      return false;
+    default:
+      return null;
+  }
+}
+function isSimpleColor(v) {
+  return /^#[0-9a-fA-F]{6}$/.test(v.trim());
+}
+function numberOf(s) {
+  if (s === null || s === void 0) return null;
+  const t = s.trim();
+  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/.test(t)) return null;
+  const v = Number(t);
+  return Number.isFinite(v) ? v : null;
+}
+function near(a, b) {
+  return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.max(Math.abs(a), Math.abs(b)));
+}
+function shown2(value) {
+  const one = value.replace(/\r?\n/g, "\\n");
+  return one.length <= SHOWN_VALUE_CHARS ? one : one.slice(0, SHOWN_VALUE_CHARS) + "...";
+}
+function words(s) {
+  return (s ?? "").replace(/\s+/g, " ").trim();
+}
+function layerKey(l) {
+  return `${l.kind ?? ""}|${words(l.name)}|${l.blocking ? "1" : "0"}`;
+}
+var FormCensus = class _FormCensus {
+  documentId;
+  rows;
+  layerOf;
+  layers;
+  cut;
+  constructor(documentId, rows, layerOf, layers, cut2) {
+    this.documentId = documentId;
+    this.rows = rows;
+    this.layerOf = layerOf;
+    this.layers = layers;
+    this.cut = cut2;
+  }
+  static of(actionReport) {
+    if (!actionReport || typeof actionReport.documentId !== "string" || !Array.isArray(actionReport.controls)) {
+      return null;
+    }
+    const layers = (actionReport.layers ?? []).map((l) => ({
+      kind: String(l.kind ?? ""),
+      name: String(l.name ?? ""),
+      blocking: Boolean(l.blocking),
+      key: layerKey(l)
+    }));
+    const rows = /* @__PURE__ */ new Map();
+    const layerOf = /* @__PURE__ */ new Map();
+    for (const raw of actionReport.controls) {
+      const frameId = String(raw.localRootFrameId ?? raw.frameId ?? "");
+      const backendNodeId = Number(raw.backendNodeId);
+      if (!frameId || !Number.isFinite(backendNodeId)) continue;
+      const key = `${frameId}:${backendNodeId}`;
+      if (rows.has(key)) continue;
+      const ctrl = {
+        key,
+        backendNodeId,
+        frameId,
+        kind: String(raw.kind ?? "field"),
+        button: raw.kind === "button",
+        role: String(raw.role ?? ""),
+        label: String(raw.label ?? ""),
+        disabled: Boolean(raw.disabled),
+        readonly: Boolean(raw.readonly),
+        required: Boolean(raw.required),
+        secret: Boolean(raw.secret),
+        ...typeof raw.layer === "number" ? { layer: raw.layer } : {},
+        invalid: Array.isArray(raw.invalid) ? raw.invalid.map(String) : [],
+        error: typeof raw.error === "string" ? raw.error : ""
+      };
+      rows.set(key, ctrl);
+      if (ctrl.layer !== void 0 && ctrl.layer >= 0 && ctrl.layer < layers.length) {
+        layerOf.set(key, layers[ctrl.layer].key);
+      }
+    }
+    const cut2 = new Set(Array.isArray(actionReport.controlsCut) ? actionReport.controlsCut.map(String) : []);
+    return new _FormCensus(actionReport.documentId, rows, layerOf, layers, cut2);
+  }
+  byKey(key) {
+    return key ? this.rows.get(key) ?? null : null;
+  }
+  layerKeys() {
+    return new Set(this.layers.map((l) => l.key));
+  }
+  fieldFrames() {
+    const out = /* @__PURE__ */ new Set();
+    for (const c of this.rows.values()) {
+      if (!c.button) out.add(c.frameId);
+    }
+    return out;
+  }
+  knows(frameId) {
+    return !this.cut.has(frameId);
+  }
+  counts(c, openAtStart) {
+    const layer = this.layerOf.get(c.key);
+    return layer === void 0 || openAtStart.has(layer);
+  }
+  fieldsOutside(watched, openAtStart, first) {
+    const out = [];
+    for (const c of this.rows.values()) {
+      if (!c.button && !watched.has(c.frameId) && this.counts(c, openAtStart) && first.knows(c.frameId)) {
+        out.push(c);
+      }
+    }
+    return out;
+  }
+};
+function diffCensus(before, after2, openAtStart, watched) {
+  const gone = [];
+  const nowDisabled = [];
+  for (const c of before.rows.values()) {
+    if (!watched.has(c.frameId)) continue;
+    const now = after2.rows.get(c.key);
+    if (!now) {
+      if (after2.knows(c.frameId)) gone.push(c);
+    } else if (now.disabled && !c.disabled) {
+      nowDisabled.push(now);
+    }
+  }
+  const appeared = [];
+  for (const c of after2.rows.values()) {
+    if (watched.has(c.frameId) && !before.rows.has(c.key) && before.knows(c.frameId)) {
+      appeared.push(c);
+    }
+  }
+  const remade = /* @__PURE__ */ new Map();
+  const removed = [];
+  const taken = /* @__PURE__ */ new Set();
+  for (const old of gone) {
+    let twin = null;
+    let alike = 0;
+    const label = words(old.label);
+    for (const fresh of appeared) {
+      if (label && fresh.button === old.button && fresh.frameId === old.frameId && fresh.role === old.role && label === words(fresh.label) && !taken.has(fresh)) {
+        twin = fresh;
+        alike++;
+      }
+    }
+    if (alike === 1 && twin) {
+      taken.add(twin);
+      if (before.counts(old, openAtStart)) remade.set(old.key, twin);
+    } else if (before.counts(old, openAtStart)) {
+      removed.push(old);
+    }
+  }
+  const addedFields = [];
+  const addedButtons = [];
+  for (const fresh of appeared) {
+    if (taken.has(fresh) || !after2.counts(fresh, openAtStart)) continue;
+    if (fresh.button) addedButtons.push(fresh);
+    else addedFields.push(fresh);
+  }
+  return { addedFields, addedButtons, removed, remade, nowDisabled };
+}
+function describeControls(controls) {
+  const parts = [];
+  for (let i = 0; i < controls.length; i++) {
+    if (i === 6) {
+      parts.push(`and ${controls.length - 6} more`);
+      break;
+    }
+    const c = controls[i];
+    const named = c.label.trim() ? `${c.role} "${clip(c.label, 60)}"` : c.role || "control";
+    parts.push(c.required ? `${named} (required)` : named);
+  }
+  return parts.join(", ");
+}
+function stopsFill(l) {
+  return l.kind === "dialog" || l.kind === "alert" || l.blocking;
+}
+function aLayer(l) {
+  const kind = l.kind.trim() || "layer";
+  const article = /^[aeiou]/i.test(kind) ? "an " : "a ";
+  return `${article}${kind}${l.name.trim() ? ` "${clip(l.name, 60)}"` : ""}`;
+}
+var RETARGET_FN = `function() {
+  return this && this.tagName === 'LABEL' && this.control ? this.control : this;
+}`;
+var REPORT_FN = `function() {
+  const el = this;
+  const doc = el.ownerDocument || document;
+  let a = doc.activeElement;
+  for (let g = 0; a && g < 40; g++) {
+    if (a.shadowRoot && a.shadowRoot.activeElement) { a = a.shadowRoot.activeElement; continue; }
+    break;
+  }
+  let ra = null;
+  try {
+    const rn = el.getRootNode ? el.getRootNode() : null;
+    if (rn && rn !== doc) ra = rn.activeElement;
+  } catch (e) {}
+  const holds = (x) => !!(x && (x === el || (el.contains && el.contains(x))));
+  const focused = holds(a) || holds(ra);
+  const tag = el.tagName ? el.tagName.toLowerCase() : '';
+  const type = tag === 'input' ? (el.getAttribute('type') || 'text').toLowerCase() : '';
+  const role = el.getAttribute ? (el.getAttribute('role') || '') : '';
+  const editable = !!el.isContentEditable;
+  let value = null;
+  if (typeof el.value === 'string') value = el.value;
+  else if (editable) value = String(el.innerText || el.textContent || '');
+  let checked = null;
+  if (tag === 'input' && (type === 'checkbox' || type === 'radio')) checked = !!el.checked;
+  else {
+    const ac = el.getAttribute ? el.getAttribute('aria-checked') : null;
+    if (ac !== null && ac !== undefined) checked = (ac === 'true');
+  }
+  let selected = null;
+  const options = [];
+  if (tag === 'select') {
+    const o = el.options[el.selectedIndex];
+    selected = o ? String(o.textContent || '').trim() : '';
+    for (let i = 0; i < el.options.length && i < 40; i++) {
+      options.push(String(el.options[i].textContent || '').trim() || el.options[i].value);
+    }
+  }
+  const tx = (n) => String((n && n.textContent) || '').replace(/\\s+/g, ' ').trim();
+  let label = '';
+  try {
+    if (el.labels && el.labels.length) label = tx(el.labels[0]);
+    if (!label) label = el.getAttribute('aria-label') || '';
+    if (!label) {
+      const lb = el.getAttribute('aria-labelledby');
+      if (lb) label = lb.split(/\\s+/).map((i) => tx(doc.getElementById(i))).join(' ');
+    }
+    if (!label) label = el.getAttribute('placeholder') || el.getAttribute('title') || '';
+    if (!label && el.getAttribute('name')) label = '(name: ' + el.getAttribute('name') + ')';
+    if (!label && el.id) label = '(id: ' + el.id + ')';
+  } catch (e) {}
+  label = String(label).replace(/\\s+/g, ' ').trim().slice(0, 80);
+  let active = '';
+  try {
+    if (a && a !== el) {
+      active = (a.tagName || '').toLowerCase();
+      if (a.id) active += '#' + a.id;
+    }
+  } catch (e) {}
+  return {
+    tag, type, role, editable, focused, active, value, checked,
+    disabled: !!(el.disabled || (el.getAttribute && el.getAttribute('aria-disabled') === 'true')),
+    readonly: !!(el.readOnly || (el.getAttribute && el.getAttribute('aria-readonly') === 'true')),
+    invalid: (el.getAttribute && el.getAttribute('aria-invalid') === 'true') || !!(el.validity && !el.validity.valid && value),
+    selected, options, label,
+  };
+}`;
+var DialogOpened = class extends Error {
+  constructor(dialog) {
+    super(dialog.message);
+    this.dialog = dialog;
+  }
+  dialog;
+};
+async function readControl(tab, target) {
+  const dlg = openDialog(tab);
+  if (dlg) throw new DialogOpened(dlg);
+  const res = await tab.untilDialog(
+    withSession(tab, target.frameId, async (send) => {
+      let contextId;
+      if (target.frameId === tab.targetId) {
+        contextId = await worldOf(tab);
+      } else {
+        const w = await send("Page.createIsolatedWorld", { frameId: target.frameId, worldName: "chromaphore" });
+        contextId = w.executionContextId;
+      }
+      const resolved = await send("DOM.resolveNode", {
+        backendNodeId: target.backendNodeId,
+        executionContextId: contextId
+      }).catch(() => null);
+      const rawObjectId = resolved?.object?.objectId;
+      if (!rawObjectId) return null;
+      let controlObjectId;
+      try {
+        const retargeted = await send("Runtime.callFunctionOn", {
+          objectId: rawObjectId,
+          functionDeclaration: RETARGET_FN,
+          returnByValue: false
+        });
+        controlObjectId = retargeted?.result?.objectId ?? rawObjectId;
+        let controlNodeId = target.backendNodeId;
+        if (controlObjectId !== rawObjectId) {
+          const desc = await send("DOM.describeNode", { objectId: controlObjectId }).catch(() => null);
+          if (typeof desc?.node?.backendNodeId === "number") controlNodeId = desc.node.backendNodeId;
+        }
+        const rep = await send("Runtime.callFunctionOn", {
+          objectId: controlObjectId,
+          functionDeclaration: REPORT_FN,
+          returnByValue: true
+        });
+        if (rep?.exceptionDetails || !rep?.result?.value) return null;
+        return { report: rep.result.value, controlNodeId };
+      } finally {
+        if (controlObjectId && controlObjectId !== rawObjectId) {
+          send("Runtime.releaseObject", { objectId: controlObjectId }).catch(() => {
+          });
+        }
+        send("Runtime.releaseObject", { objectId: rawObjectId }).catch(() => {
+        });
+      }
+    })
+  );
+  if (res === "dialog") throw new DialogOpened(openDialog(tab));
+  return res;
+}
+var FieldFailed = class extends Error {
+};
+function displayOf(t) {
+  const name = t.report?.label || t.shownName || t.control?.label || "";
+  if (!name) return t.field.id;
+  return name.startsWith("(") ? `${t.field.id} ${name}` : `${t.field.id} "${clip(name, 60)}"`;
+}
+function isSensitive(t) {
+  return Boolean(t.control?.secret || t.report?.type === "password");
+}
+function navigatedIn(outcome) {
+  for (const ev of outcome?.events ?? []) {
+    if (ev?.kind === "navigation" && ev.mainFrame !== false && !ev.sameDocument && !ev.isDownload && !ev.startedBeforeAction && (ev.state === "started" || ev.state === "committed")) {
+      return typeof ev.url === "string" ? clip(ev.url, 120) : "";
+    }
+  }
+  return null;
+}
+function openDialog(tab) {
+  return tab.dialog;
+}
+function invalidNote(t, row) {
+  if (!t.filled) return null;
+  if (!row) return t.markedInvalid ? "The page marks it invalid." : null;
+  if (!row.invalid.length) return null;
+  const err = row.error.trim();
+  return `The page marks it invalid${!err || isSensitive(t) ? "." : `: "${clip(err, 100)}".`}`;
+}
+async function settleCensus(tab, armId, opts) {
+  const wantReport = opts.report !== false;
+  const call = (useArm) => onActivePage(
+    () => tab.send(
+      "Page.agentSettle",
+      {
+        ...useArm !== void 0 ? { armId: useArm } : {},
+        ...opts.quietMs !== void 0 ? { quietMs: opts.quietMs } : {},
+        ...opts.capMs !== void 0 ? { capMs: opts.capMs } : {},
+        ...wantReport ? { report: true } : {},
+        ...wantReport && opts.controls ? { controls: true } : {}
+      },
+      3e4
+    )
+  );
+  const work = (async () => {
+    try {
+      const r = await call(armId);
+      if (wantReport && armId !== void 0 && !r?.actionReport) {
+        return await call(void 0);
+      }
+      return r;
+    } catch (e) {
+      if (armId !== void 0 && e instanceof CdpError && /current action/.test(e.message)) {
+        try {
+          return await call(void 0);
+        } catch {
+          return null;
+        }
+      }
+      return null;
+    }
+  })();
+  const res = await tab.untilDialog(work);
+  if (res === "dialog") throw new DialogOpened(openDialog(tab));
+  return res;
+}
+async function clickTarget(tab, actTarget, t, popup, tracker) {
+  const sendMove = async () => {
+    const res = await tab.untilDialog(moveTo(tab, actTarget, { action: "click" }));
+    if (res === "dialog") throw new DialogOpened(openDialog(tab));
+    return res;
+  };
+  let r = await sendMove();
+  tracker.record(r);
+  if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+  if (r.outcome === "clicked") return;
+  if (r.outcome === "covered" && popup) {
+    const esc2 = await tab.send("Input.dispatchKeyChord", { modifiers: 0, key: "Escape" });
+    tracker.record(esc2);
+    if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+    await settleCensus(tab, esc2.actionOutcome?.actionId, { quietMs: 100, capMs: 600, report: false, controls: false });
+    r = await sendMove();
+    tracker.record(r);
+    if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+    if (r.outcome === "clicked") {
+      if (!t.notes.includes(popup)) t.notes.push(popup);
+      return;
+    }
+  }
+  throw new FieldFailed(refusal("click", actTarget, r).replace(/^Did not click [^:]+: /, ""));
+}
+async function clickToFocus(tab, t, popup, tracker, preferControl = false) {
+  const actTarget = preferControl ? { backendNodeId: t.controlNodeId, frameId: t.target.frameId, label: t.field.id } : t.target;
+  return clickTarget(tab, actTarget, t, popup, tracker);
+}
+function editableTextEmpty(s) {
+  return s.replace(/[\r\n\u200B]/g, "").trim() === "";
+}
+async function fillText(tab, t, r, kind, exact, popup, tracker, signal) {
+  const value = t.field.value;
+  const multiline = /[\r\n]/.test(value);
+  if (multiline && r.tag === "input") {
+    throw new FieldFailed(
+      "it is a single-line field and the value has a line break, which Enter would turn into a form submit. Remove the break, or this is a job for a textarea."
+    );
+  }
+  if (r.disabled) throw new FieldFailed("it is disabled.");
+  if (r.readonly) throw new FieldFailed("it is read-only.");
+  await clickToFocus(tab, t, popup, tracker, false);
+  let focused = (await readControl(tab, { backendNodeId: t.controlNodeId, frameId: t.target.frameId }))?.report ?? null;
+  if (!focused) throw new FieldFailed("it could not be read after clicking.");
+  if (!focused.focused) {
+    await clickToFocus(tab, t, popup, tracker, t.target.backendNodeId !== t.controlNodeId);
+    focused = (await readControl(tab, { backendNodeId: t.controlNodeId, frameId: t.target.frameId }))?.report ?? null;
+    if (!focused || !focused.focused) {
+      throw new FieldFailed(
+        `it did not take focus when clicked${focused?.active ? `; focus is on <${focused.active}>.` : "."}`
+      );
+    }
+  }
+  const rawExisting = focused.value ?? "";
+  const isEmptyBefore = kind === "editable" ? editableTextEmpty(rawExisting) : rawExisting === "";
+  if (value === "") {
+    if (isEmptyBefore) {
+      t.wanted = "";
+      t.line = "already empty, left alone.";
+      return;
+    }
+    const sel = await tab.send("Input.dispatchKeyChord", { modifiers: CTRL, key: "a" });
+    tracker.record(sel);
+    if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+    const del = await tab.send("Input.dispatchKeyChord", { modifiers: 0, key: "Backspace" });
+    tracker.record(del);
+    if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+    const after3 = (await readControl(tab, { backendNodeId: t.controlNodeId, frameId: t.target.frameId }))?.report;
+    const got2 = after3?.value ?? "";
+    const isEmptyAfter = kind === "editable" ? editableTextEmpty(got2) : got2 === "";
+    if (!isEmptyAfter) {
+      throw new FieldFailed(
+        `tried to clear it, but it still reads ${isSensitive(t) ? "something else" : `"${shown2(got2)}"`}.`
+      );
+    }
+    t.wanted = "";
+    t.line = "cleared, verified.";
+    return;
+  }
+  let usePaste = t.field.how === "paste" || t.field.how === "auto" && (value.length > PASTE_ABOVE_CHARS || multiline);
+  if (!isEmptyBefore && !usePaste) {
+    const sel = await tab.send("Input.dispatchKeyChord", { modifiers: CTRL, key: "a" });
+    tracker.record(sel);
+    if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+    const del = await tab.send("Input.dispatchKeyChord", { modifiers: 0, key: "Backspace" });
+    tracker.record(del);
+    if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+    const cleared = (await readControl(tab, { backendNodeId: t.controlNodeId, frameId: t.target.frameId }))?.report;
+    const left = cleared?.value ?? "";
+    const leftEmpty = kind === "editable" ? editableTextEmpty(left) : left === "";
+    if (!leftEmpty && !isSensitive(t)) {
+      t.notes.push(`It kept "${shown2(left)}" after clearing.`);
+    }
+  }
+  let corrected = 0;
+  if (usePaste) {
+    const sel = await tab.send("Input.dispatchKeyChord", { modifiers: CTRL, key: "a" });
+    tracker.record(sel);
+    if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+    const p = await tab.send("Input.dispatchPaste", { text: value, readBack: true }, 3e4);
+    tracker.record(p);
+    if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+  } else {
+    let watchField;
+    if (tab.browser.modern) {
+      const ff = await tab.untilDialog(tab.send("Input.readFocusedField").catch(() => null));
+      if (ff === "dialog") throw new DialogOpened(openDialog(tab));
+      if (ff && ff.kind !== "none" && ff.backendNodeId === t.controlNodeId && ff.frameId) {
+        watchField = { backendNodeId: ff.backendNodeId, frameId: ff.frameId };
+      }
+    }
+    const typos = exact ? 0 : 0.015;
+    const k = await cancellable(
+      tab,
+      signal,
+      tab.send(
+        "Input.dispatchKeystrokes",
+        {
+          text: value,
+          keystrokeDelayMin: 60,
+          keystrokeDelayMax: 260,
+          speedMultiplier: FAMILIAR_TYPING_SPEED,
+          thinkingPauseProbability: 0.02,
+          thinkingPauseMin: 300,
+          thinkingPauseMax: 800,
+          typoProbability: typos,
+          ...tab.browser.modern && exact ? { typosAllowed: false } : {},
+          ...watchField ? { expectField: watchField, stopWhenFocusLeaves: true } : {},
+          ...typos ? { noTypos: NO_TYPOS } : {},
+          readBack: true
+        },
+        3e4 + value.length * 1e3
+      )
+    );
+    tracker.record(k);
+    if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+    if (signal?.aborted) throw new FieldFailed("cancelled while typing.");
+    if (k.stopped === "focus") {
+      throw new FieldFailed("focus left the field while typing; stopped so keys would not land in another field.");
+    }
+    corrected = Number(k.typosCorrected ?? 0);
+  }
+  const exactCase = r.type === "password";
+  let after2 = (await readControl(tab, { backendNodeId: t.controlNodeId, frameId: t.target.frameId }))?.report ?? null;
+  let got = after2?.value ?? "";
+  let verdict = compareValue(value, got, exactCase);
+  if (verdict === "empty" && !usePaste && kind === "editable") {
+    const p = await tab.send("Input.dispatchPaste", { text: value, readBack: true }, 3e4);
+    tracker.record(p);
+    if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+    after2 = (await readControl(tab, { backendNodeId: t.controlNodeId, frameId: t.target.frameId }))?.report ?? null;
+    got = after2?.value ?? "";
+    verdict = compareValue(value, got, exactCase);
+    if (verdict !== "empty" && verdict !== "mismatch") usePaste = true;
+  }
+  const how = `${usePaste ? "pasted" : "typed"} ${value.length} chars` + (corrected > 0 ? ` (${corrected} ${corrected === 1 ? "typo" : "typos"} made and corrected on the way)` : "");
+  switch (verdict) {
+    case "exact":
+      t.line = `${how}, verified.`;
+      break;
+    case "reformatted":
+      t.line = `${how}; the field reformatted it${isSensitive(t) ? "." : ` to "${shown2(got)}".`}`;
+      break;
+    case "contains":
+      t.line = `${how}; the field now also holds other text${isSensitive(t) ? "." : `: "${shown2(got)}".`}`;
+      break;
+    case "empty":
+      throw new FieldFailed(
+        `${how} but it is still empty: the keystrokes did not land. It may be a widget that wants a click on an option, or eval_js.`
+      );
+    case "mismatch":
+      throw new FieldFailed(
+        `${how} but it now reads ${isSensitive(t) ? "something else." : `"${shown2(got)}" instead.`}` + (got.length < value.length ? " It may have a length limit." : "")
+      );
+  }
+  t.wanted = value;
+}
+async function fillSelect(tab, t, r, tracker) {
+  if (r.disabled) throw new FieldFailed("it is disabled.");
+  const value = t.field.value;
+  const res = await tab.untilDialog(
+    withPointer(
+      tab,
+      (p) => tab.send(
+        "Input.selectOptions",
+        { backendNodeId: t.controlNodeId, frameId: t.target.frameId, values: [value], ...p },
+        7e4
+      )
+    )
+  );
+  if (res === "dialog") throw new DialogOpened(openDialog(tab));
+  if (res.x !== void 0) tab.pointer = { x: res.x, y: res.y };
+  tracker.record(res);
+  if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+  if (res.outcome !== "picked" && res.outcome !== "already") {
+    const parts = [res.outcome, res.reason, res.hit && `at ${res.hit}`].filter(Boolean).join(", ");
+    const missing = res.missing?.length ? ` No option for ${res.missing.map((v) => JSON.stringify(v)).join(", ")}.` : "";
+    const options = res.options?.length ? ` Its options: ${res.options.join("; ")}${res.optionCount > res.options.length ? " \u2026" : ""}.` : "";
+    throw new FieldFailed(`${parts}.${missing}${options}`);
+  }
+  const picked = (res.selected ?? []).map((o) => JSON.stringify(o.text)).join(", ") || "nothing";
+  t.wanted = res.selected?.[0]?.value ?? null;
+  t.line = res.outcome === "already" ? `already ${picked}, left alone.` : `selected ${picked} (by ${res.way}).`;
+}
+async function fillCheck(tab, t, r, kind, popup, tracker) {
+  const desired = parseBoolean(t.field.value);
+  if (desired === null) {
+    throw new FieldFailed(`it is a ${kindNameOf(r)}; give value "true" or "false".`);
+  }
+  if (kind === "radio" && !desired) {
+    throw new FieldFailed("a radio cannot be unchecked; choose another option in its group instead.");
+  }
+  if (r.disabled) throw new FieldFailed("it is disabled.");
+  const current2 = r.checked === true;
+  t.wantedChecked = desired;
+  if (current2 === desired) {
+    t.line = `already ${desired ? "checked" : "unchecked"}, left alone.`;
+    return;
+  }
+  await clickToFocus(tab, t, popup, tracker, false);
+  let after2 = (await readControl(tab, { backendNodeId: t.controlNodeId, frameId: t.target.frameId }))?.report;
+  let now = after2?.checked === true;
+  if (now !== desired && t.target.backendNodeId !== t.controlNodeId) {
+    await clickToFocus(tab, t, popup, tracker, true);
+    after2 = (await readControl(tab, { backendNodeId: t.controlNodeId, frameId: t.target.frameId }))?.report;
+    now = after2?.checked === true;
+  }
+  if (now !== desired) {
+    throw new FieldFailed(`it was clicked but still reads ${now ? "checked" : "unchecked"}.`);
+  }
+  t.line = desired ? "checked." : "unchecked.";
+}
+async function fillDateTime(tab, t, r, tracker) {
+  if (r.disabled) throw new FieldFailed("it is disabled.");
+  if (r.readonly) throw new FieldFailed("it is read-only.");
+  const value = t.field.value;
+  const res = await tab.untilDialog(
+    withPointer(
+      tab,
+      (p) => tab.send(
+        "Input.fillDateTime",
+        { backendNodeId: t.controlNodeId, frameId: t.target.frameId, value, ...p },
+        7e4
+      )
+    )
+  );
+  if (res === "dialog") throw new DialogOpened(openDialog(tab));
+  if (res.x !== void 0) tab.pointer = { x: res.x, y: res.y };
+  tracker.record(res);
+  if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+  if (res.outcome !== "filled" && res.outcome !== "already") {
+    const parts = [res.outcome, res.reason, res.part && `part ${res.part}`, res.hit && `at ${res.hit}`].filter(Boolean).join(", ");
+    throw new FieldFailed(`${parts}.`);
+  }
+  const back = (await readControl(tab, { backendNodeId: t.controlNodeId, frameId: t.target.frameId }))?.report;
+  const got = back?.value ?? "";
+  if (back && got && got.toLowerCase() !== value.toLowerCase() && !got.toLowerCase().startsWith(value.toLowerCase() + ":")) {
+    throw new FieldFailed(`typed "${value}" but it now reads "${shown2(got)}".`);
+  }
+  t.wanted = got || value;
+  t.line = res.outcome === "already" ? `already "${value}", left alone.` : `typed "${value}" part by part, verified.`;
+}
+async function fillColor(tab, t, r, tracker) {
+  if (r.disabled) throw new FieldFailed("it is disabled.");
+  const colour = t.field.value.trim();
+  if (!isSimpleColor(colour)) {
+    throw new FieldFailed(`"${t.field.value}" is not a colour as fill_form takes one: give it as #rrggbb, such as #3366cc.`);
+  }
+  const res = await tab.untilDialog(
+    withPointer(
+      tab,
+      (p) => tab.send(
+        "Input.pickColor",
+        { backendNodeId: t.controlNodeId, frameId: t.target.frameId, value: colour, ...p },
+        7e4
+      )
+    )
+  );
+  if (res === "dialog") throw new DialogOpened(openDialog(tab));
+  if (res.x !== void 0) tab.pointer = { x: res.x, y: res.y };
+  tracker.record(res);
+  if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+  if (res.outcome !== "picked" && res.outcome !== "already") {
+    const parts = [res.outcome, res.reason, res.hit && `at ${res.hit}`].filter(Boolean).join(", ");
+    throw new FieldFailed(`${parts}.`);
+  }
+  const back = (await readControl(tab, { backendNodeId: t.controlNodeId, frameId: t.target.frameId }))?.report;
+  const got = back?.value ?? "";
+  if (back && got && got.toLowerCase() !== colour.toLowerCase()) {
+    throw new FieldFailed(`picked "${colour}" but it now reads "${shown2(got)}".`);
+  }
+  t.wanted = got || colour.toLowerCase();
+  t.line = res.outcome === "already" ? `already "${colour}", left alone.` : `picked "${colour}" in its colour picker, verified.`;
+}
+async function fillRange(tab, t, r, tracker) {
+  if (r.disabled) throw new FieldFailed("it is disabled.");
+  const wanted = numberOf(t.field.value);
+  if (wanted === null) {
+    throw new FieldFailed(`"${t.field.value}" is not a number; a slider takes a number between its ends.`);
+  }
+  const was = numberOf(r.value);
+  if (was !== null && near(was, wanted)) {
+    t.wanted = r.value;
+    t.line = `already "${t.field.value}", left alone.`;
+    return;
+  }
+  const res = await tab.untilDialog(
+    withPointer(
+      tab,
+      (p) => tab.send(
+        "Input.performDrag",
+        { grabNodeId: t.controlNodeId, grabFrameId: t.target.frameId, value: wanted, ...p },
+        13e4
+      )
+    )
+  );
+  if (res === "dialog") throw new DialogOpened(openDialog(tab));
+  if (res.x !== void 0) tab.pointer = { x: res.x, y: res.y };
+  tracker.record(res);
+  const released = await releaseIfDown(tab, res);
+  if (released) {
+    t.notes.push(released);
+    tracker.clearArm();
+  }
+  if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+  if (res.outcome !== "released" && res.outcome !== "dropped") {
+    const why = res.reason ? `${res.outcome}, ${res.reason}` : res.outcome;
+    throw new FieldFailed(`its thumb could not be dragged (${why}).`);
+  }
+  const back = (await readControl(tab, { backendNodeId: t.controlNodeId, frameId: t.target.frameId }))?.report;
+  const got = back?.value ?? (res.valueAfter !== void 0 ? String(res.valueAfter) : "");
+  const reached = numberOf(got);
+  if (reached === null) {
+    throw new FieldFailed("its thumb was dragged, but it reads no number after. Call observe to see what it holds.");
+  }
+  t.wanted = got;
+  if (near(reached, wanted)) {
+    t.line = `dragged its thumb to "${t.field.value}", verified.`;
+  } else if (typeof res.valueReached === "number" && near(reached, res.valueReached)) {
+    t.line = `dragged its thumb to "${got}", the nearest the slider takes to "${t.field.value}", verified.`;
+  } else {
+    throw new FieldFailed(
+      `its thumb was dragged and let go, but it reads "${got}", not "${t.field.value}". Call observe to see what it holds.`
+    );
+  }
+}
+async function fillForm(tab, opts) {
+  assertNoDialog(tab);
+  const fields = validateFields(opts.fields);
+  const exact = opts.exact === true;
+  const targets = [];
+  for (const f of fields) {
+    const t = await resolve(tab, f.id);
+    const m = /^([a-z]+)(\d+)$/i.exec(f.id);
+    const shownEntry = m ? pageOf(m[1].toLowerCase())?.shown.get(`a${m[2]}`) : void 0;
+    targets.push({
+      field: f,
+      target: t,
+      shownName: shownEntry?.name ?? "",
+      control: null,
+      rebound: false,
+      controlNodeId: t.backendNodeId,
+      report: null,
+      kind: null,
+      markedInvalid: false,
+      wanted: null,
+      wantedChecked: null,
+      line: null,
+      notes: [],
+      filled: false
+    });
+  }
+  const started = Date.now();
+  const pageNotes = [];
+  let armId;
+  try {
+    const armed = await onActivePage(() => tab.send("Page.agentSettleArm"));
+    armId = armed?.armId;
+  } catch {
+    armId = void 0;
+  }
+  const initialSettle = await settleCensus(tab, armId, { controls: true });
+  let current2 = FormCensus.of(initialSettle?.actionReport);
+  let watching = current2 !== null;
+  const openAtStart = watching ? current2.layerKeys() : /* @__PURE__ */ new Set();
+  const watched = /* @__PURE__ */ new Set([tab.targetId]);
+  if (watching) {
+    for (const f of current2.fieldFrames()) watched.add(f);
+    for (const t of targets) {
+      t.control = current2.byKey(`${t.target.frameId}:${t.target.backendNodeId}`);
+    }
+  } else {
+    pageNotes.push(
+      "The page could not be watched for changes while filling (the browser gave no census of its controls), so only each field's own read-back was checked."
+    );
+  }
+  const first = current2;
+  let structural = false;
+  let appeared = false;
+  let navigated = false;
+  let popupOpen = false;
+  let popupNamed = null;
+  let popupKey = null;
+  let stop = null;
+  let stoppedAt = -1;
+  let lastActionOutcome = void 0;
+  for (let i = 0; i < targets.length; i++) {
+    const t = targets[i];
+    if (opts.signal?.aborted) {
+      stop = `Stopped before ${displayOf(t)}: cancelled while the form was being filled.`;
+      stoppedAt = i;
+      break;
+    }
+    const elapsedMs = Date.now() - started;
+    if (elapsedMs > TIME_BUDGET_MS) {
+      stop = `Stopped before ${displayOf(t)} to stay inside the call's time limit (${Math.round(elapsedMs / 1e3)}s so far). Fill the rest in another call.`;
+      stoppedAt = i;
+      break;
+    }
+    const dlgBefore = openDialog(tab);
+    if (dlgBefore) {
+      structural = true;
+      stop = `Stopped before ${displayOf(t)}: a ${dlgBefore.type} dialog opened (${JSON.stringify(dlgBefore.message)}).`;
+      stoppedAt = i;
+      break;
+    }
+    const popup = popupOpen && watching && popupKey && current2.layerKeys().has(popupKey) ? popupNamed ?? "A popup was covering it and was dismissed with Escape first." : null;
+    let fieldOutcome = void 0;
+    let fieldActed = false;
+    const tracker = {
+      lastOutcome: void 0,
+      record(res) {
+        fieldActed = true;
+        if (res?.actionOutcome) {
+          this.lastOutcome = res.actionOutcome;
+          fieldOutcome = res.actionOutcome;
+          lastActionOutcome = res.actionOutcome;
+        }
+      },
+      clearArm() {
+        fieldOutcome = void 0;
+        lastActionOutcome = void 0;
+      }
+    };
+    try {
+      const hidden = await reveal(tab, t.target);
+      if (hidden) {
+        if (popup && /cannot be reached/.test(hidden)) {
+          const esc2 = await tab.send("Input.dispatchKeyChord", { modifiers: 0, key: "Escape" });
+          tracker.record(esc2);
+          if (openDialog(tab)) throw new DialogOpened(openDialog(tab));
+          await settleCensus(tab, esc2.actionOutcome?.actionId, { quietMs: 100, capMs: 600, report: false, controls: false });
+          const hidden2 = await reveal(tab, t.target);
+          if (hidden2) throw new FieldFailed(hidden2);
+          if (!t.notes.includes(popup)) t.notes.push(popup);
+        } else {
+          throw new FieldFailed(hidden);
+        }
+      }
+      const inspected = await readControl(tab, t.target);
+      if (!inspected) {
+        throw new FieldFailed(
+          t.target.frameId !== tab.targetId ? "it is inside a cross-origin frame that fill_form could not read. Click it and type instead." : "it could not be read; it may have left the page."
+        );
+      }
+      t.controlNodeId = inspected.controlNodeId;
+      t.report = inspected.report;
+      const kind = classifyControl(inspected.report);
+      t.kind = kind;
+      switch (kind) {
+        case "unsupported":
+          throw new FieldFailed(`it is a ${kindNameOf(inspected.report)}, not something fill_form can fill. Use click.`);
+        case "file":
+          throw new FieldFailed("it is a file input; use upload.");
+        case "select":
+          await fillSelect(tab, t, inspected.report, tracker);
+          break;
+        case "check":
+        case "radio":
+          await fillCheck(tab, t, inspected.report, kind, popup, tracker);
+          break;
+        case "datetime":
+          await fillDateTime(tab, t, inspected.report, tracker);
+          break;
+        case "color":
+          await fillColor(tab, t, inspected.report, tracker);
+          break;
+        case "range":
+          await fillRange(tab, t, inspected.report, tracker);
+          break;
+        case "text":
+        case "editable":
+          await fillText(tab, t, inspected.report, kind, exact, popup, tracker, opts.signal);
+          break;
+      }
+      t.filled = true;
+      const afterRead = (await readControl(tab, { backendNodeId: t.controlNodeId, frameId: t.target.frameId }))?.report;
+      t.markedInvalid = Boolean(afterRead?.invalid);
+    } catch (e) {
+      if (e instanceof DialogOpened) {
+        structural = true;
+        const verb = t.filled ? `Filling ${displayOf(t)}` : `Stopped at ${displayOf(t)}:`;
+        stop = `${verb} opened a ${e.dialog.type} dialog (${JSON.stringify(e.dialog.message)}).`;
+        stoppedAt = t.filled ? i + 1 : i;
+        break;
+      }
+      const msg = e instanceof FieldFailed ? e.message : e instanceof CdpError ? `${e.method} failed: ${e.message}` : e instanceof Error ? e.message : String(e);
+      t.line = `not filled: ${msg}`;
+      stop = `Stopped at ${displayOf(t)}.`;
+      stoppedAt = i;
+      break;
+    }
+    const movedTo = navigatedIn(fieldOutcome);
+    if (movedTo !== null) {
+      navigated = true;
+      structural = true;
+      stop = `Filling ${displayOf(t)} navigated the page${movedTo ? ` to ${movedTo}` : ""}.`;
+      stoppedAt = i + 1;
+      break;
+    }
+    const dlgAfter = openDialog(tab);
+    if (dlgAfter) {
+      structural = true;
+      stop = `Filling ${displayOf(t)} opened a ${dlgAfter.type} dialog (${JSON.stringify(dlgAfter.message)}).`;
+      stoppedAt = i + 1;
+      break;
+    }
+    if (!watching) {
+      const inv2 = invalidNote(t, null);
+      if (inv2) t.notes.push(inv2);
+      continue;
+    }
+    if (!fieldActed) continue;
+    const fromId = typeof fieldOutcome?.actionId === "number" ? fieldOutcome.actionId : void 0;
+    let settled;
+    try {
+      settled = await settleCensus(tab, fromId, { quietMs: 250, capMs: 1500, controls: true });
+    } catch (e) {
+      if (e instanceof DialogOpened) {
+        structural = true;
+        stop = `Filling ${displayOf(t)} opened a ${e.dialog.type} dialog (${JSON.stringify(e.dialog.message)}).`;
+        stoppedAt = i + 1;
+        break;
+      }
+      throw e;
+    }
+    const rep = settled?.actionReport;
+    if (rep?.navigated) {
+      navigated = true;
+      structural = true;
+      stop = `Filling ${displayOf(t)} navigated the page.`;
+      stoppedAt = i + 1;
+      break;
+    }
+    const after2 = FormCensus.of(rep);
+    if (!after2) {
+      watching = false;
+      structural = true;
+      pageNotes.push(`After ${displayOf(t)} the page could no longer be watched; it may have navigated.`);
+      continue;
+    }
+    if (after2.documentId !== current2.documentId) {
+      navigated = true;
+      structural = true;
+      stop = `Filling ${displayOf(t)} navigated the page.`;
+      stoppedAt = i + 1;
+      break;
+    }
+    const diff = diffCensus(current2, after2, openAtStart, watched);
+    current2 = after2;
+    if (popupKey && !current2.layerKeys().has(popupKey)) {
+      popupOpen = false;
+      popupKey = null;
+      popupNamed = null;
+    }
+    let own2 = t.control ? after2.byKey(t.control.key) : null;
+    if (!own2 && t.control) {
+      const twin = diff.remade.get(t.control.key) ?? null;
+      if (twin) {
+        own2 = twin;
+        t.target = { backendNodeId: twin.backendNodeId, frameId: twin.frameId, label: t.field.id };
+        t.controlNodeId = twin.backendNodeId;
+      }
+    }
+    if (own2) t.control = own2;
+    const inv = invalidNote(t, own2);
+    if (inv) t.notes.push(inv);
+    let blockingDialog = null;
+    let notedPopup = false;
+    for (const idx of rep.layersOpened ?? []) {
+      const l = after2.layers[idx];
+      if (!l) continue;
+      if (TRANSIENT_LAYERS.has(l.kind)) {
+        popupOpen = true;
+        if (!notedPopup) {
+          t.notes.push(`A ${l.kind} opened.`);
+          popupNamed = `The ${l.kind} opened by ${displayOf(t)} was covering it and was dismissed with Escape first.`;
+          popupKey = l.key;
+          notedPopup = true;
+        }
+      } else if (stopsFill(l)) {
+        blockingDialog = l;
+        break;
+      }
+    }
+    if (blockingDialog) {
+      structural = true;
+      stop = `Filling ${displayOf(t)} opened ${aLayer(blockingDialog)}.`;
+      stoppedAt = i + 1;
+      break;
+    }
+    if (diff.addedFields.length > 0) {
+      structural = true;
+      stop = `Filling ${displayOf(t)} added ${diff.addedFields.length} new field${diff.addedFields.length === 1 ? "" : "s"}: ${describeControls(diff.addedFields)}.`;
+      stoppedAt = i + 1;
+      break;
+    }
+    for (let j = i + 1; j < targets.length && !stop; j++) {
+      const later = targets[j];
+      if (!later.control) continue;
+      const now = after2.byKey(later.control.key);
+      if (!now && !after2.knows(later.control.frameId)) continue;
+      if (!now) {
+        const twin = diff.remade.get(later.control.key);
+        if (twin && twin.frameId === later.target.frameId) {
+          later.control = twin;
+          later.target = { backendNodeId: twin.backendNodeId, frameId: twin.frameId, label: later.field.id };
+          later.controlNodeId = twin.backendNodeId;
+          later.rebound = true;
+          later.notes.push(
+            `It was re-created when ${t.field.id} was filled and found again by its label; its old id is gone.`
+          );
+          structural = true;
+        } else {
+          structural = true;
+          stop = `Filling ${displayOf(t)} removed ${displayOf(later)} from the page.`;
+          stoppedAt = i + 1;
+        }
+      } else if (now.disabled && !later.control.disabled) {
+        structural = true;
+        stop = `Filling ${displayOf(t)} disabled ${displayOf(later)}.`;
+        stoppedAt = i + 1;
+      } else {
+        later.control = now;
+      }
+    }
+    if (stop) break;
+    if (diff.remade.size > 0) structural = true;
+    if (diff.removed.length > 0) {
+      structural = true;
+      t.notes.push(`It removed ${describeControls(diff.removed)} from the page.`);
+    }
+    if (diff.addedButtons.length > 0) {
+      t.notes.push(`It made ${describeControls(diff.addedButtons)} appear.`);
+      appeared = true;
+    }
+  }
+  const drift = [];
+  let fin = null;
+  let finRep = null;
+  if (!navigated && !openDialog(tab) && !opts.signal?.aborted && popupOpen && watching && current2) {
+    const open2 = [...current2.layers].reverse().find((l) => TRANSIENT_LAYERS.has(l.kind) && !openAtStart.has(l.key));
+    if (open2) {
+      const esc2 = await tab.send("Input.dispatchKeyChord", { modifiers: 0, key: "Escape" });
+      if (esc2?.actionOutcome) lastActionOutcome = esc2.actionOutcome;
+      pageNotes.push(`A ${open2.kind} was still open at the end and was dismissed with Escape.`);
+      try {
+        const finSettled = await settleCensus(tab, esc2?.actionOutcome?.actionId, {
+          quietMs: 250,
+          capMs: 1500,
+          controls: true
+        });
+        finRep = finSettled?.actionReport;
+        fin = FormCensus.of(finRep);
+      } catch (e) {
+        if (!(e instanceof DialogOpened)) throw e;
+      }
+      const movedTo = navigatedIn(esc2?.actionOutcome);
+      if (movedTo !== null || finRep?.navigated) {
+        navigated = true;
+        structural = true;
+        pageNotes.push(`After the last field the page navigated${movedTo ? ` to ${movedTo}` : ""}.`);
+      }
+    }
+  }
+  if (!navigated && !openDialog(tab) && !opts.signal?.aborted) {
+    for (const t of targets) {
+      if (!t.filled) continue;
+      let now = null;
+      try {
+        now = (await readControl(tab, { backendNodeId: t.controlNodeId, frameId: t.target.frameId }))?.report ?? null;
+      } catch (e) {
+        if (e instanceof DialogOpened) break;
+        throw e;
+      }
+      if (!now) {
+        drift.push(`${displayOf(t)} could not be re-read afterwards; the node may have been replaced.`);
+        structural = true;
+        continue;
+      }
+      if (t.wantedChecked !== null) {
+        if (now.checked !== null && now.checked !== t.wantedChecked) {
+          drift.push(`${displayOf(t)} is ${now.checked ? "checked" : "unchecked"} again after the other fields were filled.`);
+        }
+      } else if (t.wanted !== null) {
+        const got = now.value ?? "";
+        const strictKind = t.kind === "select" || t.kind === "datetime" || t.kind === "color";
+        if (t.kind === "range") {
+          const a = numberOf(t.wanted);
+          const b = numberOf(got);
+          if (a !== null && (b === null || !near(a, b))) {
+            drift.push(`${displayOf(t)} no longer holds what was put in it; it now reads "${shown2(got)}".`);
+          }
+        } else if (strictKind) {
+          const same2 = t.kind === "color" ? got.toLowerCase() === t.wanted.toLowerCase() : got === t.wanted;
+          if (!got && t.wanted) {
+            drift.push(`${displayOf(t)} is empty again after the other fields were filled.`);
+          } else if (!same2) {
+            drift.push(`${displayOf(t)} no longer holds what was put in it; it now reads "${shown2(got)}".`);
+          }
+        } else {
+          const v = compareValue(t.wanted, got, t.report?.type === "password");
+          if (v === "empty") {
+            drift.push(`${displayOf(t)} is empty again after the other fields were filled.`);
+          } else if (v === "mismatch") {
+            drift.push(
+              `${displayOf(t)} no longer holds what was put in it${isSensitive(t) ? "." : `; it now reads "${shown2(got)}".`}`
+            );
+          }
+        }
+      }
+    }
+    if (fin && current2 && fin.documentId !== current2.documentId) {
+      navigated = true;
+      structural = true;
+      pageNotes.push("After the last field the page navigated.");
+    } else if (fin && current2) {
+      const d = diffCensus(current2, fin, openAtStart, watched);
+      const what = [];
+      if (d.addedFields.length) what.push(`added ${describeControls(d.addedFields)}`);
+      if (d.removed.length) what.push(`removed ${describeControls(d.removed)}`);
+      for (const idx of finRep?.layersOpened ?? []) {
+        const l = fin.layers[idx];
+        if (l && !TRANSIENT_LAYERS.has(l.kind) && stopsFill(l)) {
+          what.push(`opened ${aLayer(l)}`);
+          break;
+        }
+      }
+      if (d.remade.size) what.push(`re-rendered ${d.remade.size} field${d.remade.size === 1 ? "" : "s"}`);
+      if (d.nowDisabled.length) what.push(`disabled ${describeControls(d.nowDisabled)}`);
+      if (what.length) {
+        structural = true;
+        pageNotes.push(`After the last field the page ${what.join(", ")}.`);
+      }
+    }
+    const last = fin ?? current2;
+    if (watching && !navigated && last && first) {
+      const outside = last.fieldsOutside(watched, openAtStart, first);
+      if (outside.length) {
+        appeared = true;
+        const one = outside.length === 1;
+        pageNotes.push(
+          `${one ? "A field came up" : "Fields came up"} in a frame that had none when the fill began: ${describeControls(outside)} - observe for ${one ? "its id." : "their ids."}`
+        );
+      }
+    }
+  }
+  const filledCount = targets.filter((t) => t.filled).length;
+  const said = [
+    `Filled ${filledCount} of ${targets.length} field${targets.length === 1 ? "" : "s"}${stop ? ", then stopped." : "."}`
+  ];
+  for (const t of targets) {
+    if (!t.line) continue;
+    const kindTag = t.report && t.filled ? ` (${kindNameOf(t.report)})` : "";
+    const extra = t.notes.length ? ` ${t.notes.join(" ")}` : "";
+    said.push(`  ${displayOf(t)}${kindTag}: ${t.line}${extra}`);
+  }
+  if (stop) {
+    const untouched = targets.slice(Math.max(stoppedAt, 0)).filter((t) => !t.filled && !t.line).map(displayOf);
+    said.push(`${stop}${untouched.length ? ` Not touched: ${untouched.join(", ")}.` : ""}`);
+  }
+  said.push(...drift, ...pageNotes);
+  if (navigated) {
+    said.push("The page navigated during the fill: observe before acting.");
+  } else if (structural && !watching) {
+    said.push("Observe before acting: the page was not watched to the end of the fill.");
+  } else if (structural) {
+    said.push("The form changed shape: the ids of what is still there still work; observe for what appeared or went.");
+  } else if (watching) {
+    said.push(
+      appeared ? "Nothing you were given went; observe for the ids of what appeared." : "Nothing new appeared and nothing you were given went."
+    );
+  }
+  if (opts.signal?.aborted) {
+    return said.join("\n");
+  }
+  if (filledCount === 0 && stop) {
+    throw new ToolError(said.join("\n"));
+  }
+  const outcome = lastActionOutcome ? { actionId: lastActionOutcome.actionId } : void 0;
+  return afterAction(tab, said, outcome, opts.after);
 }
 
 // src/install.ts
@@ -40743,13 +42074,13 @@ async function install(progress, signal) {
 }
 
 // src/server.ts
-var VERSION = "0.5.0";
+var VERSION = "0.6.0";
 var REPLAY = /^(true|1)$/i.test((process.env.CHROMAPHORE_REPLAY_OPTIONS ?? "").trim());
 var SETTING = `the plugin's "Replay options" setting (replay_options)`;
 var REPLAY_GUIDE = `The replay options are on, for input whose time or text a pipeline of your own planned. not_before (type, press, paste) holds the first key or paste until a time at most 15 minutes ahead: place the caret first (the click into id happens at once; click a point in an earlier call), so only the keys wait. Everything that can be refused (the time, the burst's steps and text check, the expect_focus id) is refused before the wait; the focus itself is checked after the wait, right before the first key, and cancelling during the wait sends nothing. seed on type: the same seed, text and speed repeat the rhythm of the typed strings and the gaps between a burst's steps, but not the timing of key presses and Backspaces, which the browser draws afresh each call; on a build newer than release 2.0.0 a burst is one schedule, and the seed fixes all of it. type with both keys and text checks, before any key, that the burst leaves exactly text: a plain Enter, Tab or Space press counts as its character and a plain Backspace as one bs; a burst with presses the check cannot follow (arrows, Delete, Ctrl+A, Ctrl+V, Ctrl+Z) or with Backspaces reaching before its start is refused, so leave text out to play it unchecked. On a build newer than release 2.0.0 type also takes dry_run, which plans the text or burst and sends nothing (not with id, clear, submit, not_before or expect_focus), answering its length from first key to last and the seed that gives that schedule, and key_log, a file each call appends one JSON line of its key events to; with not_before or key_log the answer times the first key down and the last key up, and every type answer says the seed used.`;
 var INSTRUCTIONS = `Tools for driving the Chromaphore browser, a Chromium build whose input is timed like a person's and whose fingerprint is set per launch. Use them to test or debug a site, reproduce a bug with real input, or read pages through a real browser.
 
-Loop: browser_open, then navigate. Every action (click, type, press, scroll, hover, navigate) waits for the page to settle and answers with what changed, so you rarely need observe after one. Call observe for a full listing of the page; call view only when the text is not enough (it costs about 1,500 tokens).
+Loop: browser_open, then navigate. Every action (click, type, fill_form, press, scroll, hover, navigate) waits for the page to settle and answers with what changed (after: "changes" by default; pass after: "none" to suppress the element listing or after: "full" for the whole page listing), so you rarely need observe after one. Call observe for a full listing of the page; call view only when the text is not enough (it costs about 1,500 tokens).
 
 Elements are named by ids like a12 from the listings. Each page gets its own letters (a12 on one page, b12 on the next after a navigation, a reload or in another tab); a page restored by going back keeps its letters. An id stays valid while its element is on its page, across scrolls and later listings; one from a page the tab has left, or a gone element, is refused with the reason, never used on another element. Clicks move a real pointer along a curved path and scroll the element into view first; typing is human-paced, so long texts take seconds.
 
@@ -40759,7 +42090,7 @@ Where there is no element to aim at, such as text an editor draws itself (Google
 ${REPLAY ? `
 ${REPLAY_GUIDE}
 ` : ""}
-Native controls have their own tools (select, fill_date, pick_color, upload, drag); use them rather than typing into such fields. clipboard reads or sets the browser's own clipboard. To read a page or call an API without a tab, use fetch. To see a page's network traffic, wrap the steps in record_start and record_stop. To record a tab to MP4 video with a timeline sidecar, use video_start, video_pause, video_resume, video_mark and video_stop. The skill chromaphore:browser has more.`;
+Native controls have their own tools (select, fill_date, pick_color, upload, drag); use them rather than typing into such fields, or fill_form to fill up to 30 form fields in one call. clipboard reads or sets the browser's own clipboard. To read a page or call an API without a tab, use fetch. To see a page's network traffic, wrap the steps in record_start and record_stop. To record a tab to MP4 video with a timeline sidecar, use video_start, video_pause, video_resume, video_mark and video_stop. The skill chromaphore:browser has more.`;
 var server = new McpServer({ name: "browser", version: VERSION }, { instructions: INSTRUCTIONS });
 var browser = null;
 var text = (t, isError = false) => ({ content: [{ type: "text", text: t }], ...isError ? { isError } : {} });
@@ -40802,7 +42133,9 @@ async function guard(fn, opts) {
 var id = external_exports.string().describe("An element id from a listing, such as a12.");
 var px = (what) => external_exports.number().describe(`${what}, in CSS pixels of the view; with snapshot_id, in pixels of that snapshot's image.`);
 var snapshotId = external_exports.string().optional().describe("The snapshot whose image the point was read off (s3): the point is then in that image's pixels, which view's note gives when they are not the view's CSS pixels. It must be of this tab's current page.");
-var quiet = external_exports.boolean().optional().describe("Answer without the changed elements (what opened on top, the focus and announcements stay); for pages such as Google Docs where every key changes much of the listing.");
+var after = external_exports.enum(["none", "changes", "full"]).optional().describe(
+  "What listing to return after the action settles: changes (default: what changed since the last listing), none (suppress the element listing; layers opened/closed, focus, announcements and canvas/editor lines stay), or full (the whole page listing, as observe gives it)."
+);
 var notBefore = external_exports.union([external_exports.string(), external_exports.number()]).optional().describe("Wait until this time before the first key or paste: ISO 8601 with its zone (2026-11-16T21:50:00.000Z) or epoch ms; at most 15 minutes ahead. Clicking into id happens at once. The answer then says when the input ran.");
 var expectFocus = id.optional().describe(`Send nothing unless this element has the keyboard focus right before the first key (in Google Docs, the "Document content" textbox)${REPLAY ? ", checked after any not_before wait" : ""}; a refusal names what has the focus. On a Chromaphore newer than release 2.0.0, type also stops when the focus leaves it midway and says what went out; older builds check once and cannot read a frame of another site or origin.`);
 var replayOnly = (shape) => REPLAY ? shape : {};
@@ -40959,10 +42292,11 @@ server.registerTool(
   "navigate",
   {
     title: "Navigate",
-    description: "Loads a URL in the selected tab, or goes back, forward or reloads, then waits for the page to settle and answers with its listing.",
+    description: 'Loads a URL in the selected tab, or goes back, forward or reloads, then waits for the page to settle and answers with the listing (full listing on a new document, or a delta on a same-document hash navigation unless after: "full" or "none" is passed).',
     inputSchema: {
       url: external_exports.string().optional(),
-      action: external_exports.enum(["back", "forward", "reload"]).optional().describe("Instead of a URL.")
+      action: external_exports.enum(["back", "forward", "reload"]).optional().describe("Instead of a URL."),
+      after
     }
   },
   (args) => guard(
@@ -41022,7 +42356,7 @@ server.registerTool(
       button: external_exports.enum(["left", "right", "middle"]).optional(),
       count: external_exports.number().int().min(1).max(3).optional().describe("2 for a double click (a word), 3 for a triple (a paragraph)."),
       modifiers: external_exports.array(external_exports.enum(["Alt", "Ctrl", "Meta", "Shift"])).optional().describe("Keys held during the click (Shift extends a selection)."),
-      quiet
+      after
     }
   },
   (args) => guard(
@@ -41047,16 +42381,17 @@ server.registerTool(
       text_after: textAfter,
       x: px("A point to move to instead of an element").optional(),
       y: px("Its y").optional(),
-      snapshot_id: snapshotId
+      snapshot_id: snapshotId,
+      after
     }
   },
   (args) => guard(
     async () => {
       const tab = await current().tab();
       const place2 = textPlace(args, "Hover over");
-      if (place2) return hoverText(tab, place2);
+      if (place2) return hoverText(tab, place2, args);
       const p = inView(tab, point(args, "Hover"), args.snapshot_id);
-      return p ? hoverAt(tab, p) : hover(tab, args.id);
+      return p ? hoverAt(tab, p, args) : hover(tab, args.id, args);
     },
     { videoTool: "hover" }
   )
@@ -41088,7 +42423,7 @@ server.registerTool(
       speed: external_exports.number().min(0.25).max(3).optional().describe("Pace against this browser's typist: 2 is twice as fast, 0.5 half (default 1). The browser stops at about 110 words a minute, whatever the speed."),
       ...replayOnly({ not_before: notBefore }),
       expect_focus: expectFocus,
-      quiet,
+      after,
       ...replayOnly({
         dry_run: external_exports.boolean().optional().describe("Plan the text or burst and send nothing: the answer says how long it would take and the seed that gives that schedule. Not with id, clear, submit, not_before or expect_focus."),
         key_log: external_exports.string().optional().describe("A file to append this call's key events to, one JSON line per call (start, seed, length, typos, stop, the events with their times); its folder is made if missing.")
@@ -41124,7 +42459,7 @@ server.registerTool(
       times: external_exports.number().int().min(1).max(50).optional(),
       ...replayOnly({ not_before: notBefore }),
       expect_focus: expectFocus,
-      quiet
+      after
     })
   },
   (args, extra) => guard(
@@ -41133,7 +42468,7 @@ server.registerTool(
       return press(await current().tab(), args.keys, args.times, {
         notBefore: parseNotBefore(args.not_before),
         expectFocus: args.expect_focus,
-        quiet: args.quiet,
+        after: args.after,
         signal: extra.signal
       });
     },
@@ -41150,7 +42485,7 @@ server.registerTool(
       amount: external_exports.number().int().min(1).max(1e5).optional().describe("CSS pixels (default 400)."),
       id: id.optional(),
       pace: external_exports.enum(["read", "flick"]).optional().describe("read (default) or flick for a long jump."),
-      quiet
+      after
     }
   },
   (args) => guard(async () => scroll(await current().tab(), args), { videoTool: "scroll" })
@@ -41160,9 +42495,13 @@ server.registerTool(
   {
     title: "Answer a dialog",
     description: "Accepts or dismisses the alert, confirm, prompt or leave-page dialog open on the selected tab.",
-    inputSchema: { accept: external_exports.boolean(), text: external_exports.string().optional().describe("A prompt dialog's answer.") }
+    inputSchema: {
+      accept: external_exports.boolean(),
+      text: external_exports.string().optional().describe("A prompt dialog's answer."),
+      after
+    }
   },
-  (args) => guard(async () => answerDialog(await current().tab(), args.accept, args.text), { videoTool: "dialog" })
+  (args) => guard(async () => answerDialog(await current().tab(), args.accept, args.text, args.after), { videoTool: "dialog" })
 );
 server.registerTool(
   "screenshot",
@@ -41192,40 +42531,67 @@ server.registerTool(
   )
 );
 server.registerTool(
+  "fill_form",
+  {
+    title: "Fill a form",
+    description: `Fills up to 30 form fields in one call, in the order given: text fields, textareas, contenteditable editors, native <select> dropdowns (one option per field; use select for multiple options), checkboxes and radios, date/time fields, colour fields and range sliders, each by its id. Reads every field back after filling and watches the form between fields: stops immediately if filling one adds new fields, removes or disables a later target, opens a blocking dialog or navigates. A later target the page re-created is found again by its label, and a popup left open at the end is dismissed with Escape. For a select give the option's visible text or value; for a checkbox or radio give "true" or "false"; for a date/time field the value attribute form (2024-05-03, 14:30, 2024-05-03T14:30, 2024-05, 2024-W18); for a colour field #rrggbb; for a slider a number. Does not submit the form.`,
+    inputSchema: {
+      fields: external_exports.array(
+        external_exports.object({
+          id: id.describe("The field's element id from a listing, such as a3."),
+          value: external_exports.string().describe("What to put in the field."),
+          how: external_exports.enum(["auto", "keys", "paste"]).optional().describe("Text input mode: auto (default: type short values, paste long or multi-line ones), keys (type), or paste (Ctrl+V).")
+        }).strict()
+      ).min(1).max(30).describe("The fields to fill, in order (1 to 30 per call)."),
+      exact: external_exports.boolean().optional().describe("No typos at all while typing."),
+      after
+    }
+  },
+  (args, extra) => guard(
+    async () => fillForm(await current().tab(), {
+      fields: args.fields,
+      exact: args.exact,
+      after: args.after,
+      signal: extra.signal
+    }),
+    { videoTool: "fill_form" }
+  )
+);
+server.registerTool(
   "select",
   {
     title: "Pick in a dropdown",
     description: "Picks options in a <select> the way a person does (opens its list and clicks, or uses the keys when the list cannot open). values: one for a dropdown, the exact set for a multiple list; each matches an option by its visible text or its value. A wrong value is refused with the options there are.",
-    inputSchema: { id, values: external_exports.array(external_exports.string()).min(1) }
+    inputSchema: { id, values: external_exports.array(external_exports.string()).min(1), after }
   },
-  (args) => guard(async () => select(await current().tab(), args.id, args.values), { videoTool: "select" })
+  (args) => guard(async () => select(await current().tab(), args.id, args.values, args.after), { videoTool: "select" })
 );
 server.registerTool(
   "fill_date",
   {
     title: "Fill a date or time field",
     description: "Fills an input of type date, time, datetime-local, month or week part by part, as typed by a person. value as the field's value attribute takes it: 2024-05-03, 14:30, 2024-05-03T14:30, 2024-05, 2024-W18.",
-    inputSchema: { id, value: external_exports.string() }
+    inputSchema: { id, value: external_exports.string(), after }
   },
-  (args) => guard(async () => fillDate(await current().tab(), args.id, args.value), { videoTool: "fill_date" })
+  (args) => guard(async () => fillDate(await current().tab(), args.id, args.value, args.after), { videoTool: "fill_date" })
 );
 server.registerTool(
   "pick_color",
   {
     title: "Pick a colour",
     description: "Sets an input of type color through its own picker. value as #rrggbb.",
-    inputSchema: { id, value: external_exports.string().regex(/^#[0-9a-fA-F]{6}$/) }
+    inputSchema: { id, value: external_exports.string().regex(/^#[0-9a-fA-F]{6}$/), after }
   },
-  (args) => guard(async () => pickColor(await current().tab(), args.id, args.value), { videoTool: "pick_color" })
+  (args) => guard(async () => pickColor(await current().tab(), args.id, args.value, args.after), { videoTool: "pick_color" })
 );
 server.registerTool(
   "upload",
   {
     title: "Choose files",
     description: "Clicks a file field (or the button or label that opens one) and answers its file chooser with these files, as a person picking them would. Paths are on this machine; relative ones are from the working folder. For a folder field, one folder.",
-    inputSchema: { id, files: external_exports.array(external_exports.string()).min(1) }
+    inputSchema: { id, files: external_exports.array(external_exports.string()).min(1), after }
   },
-  (args) => guard(async () => upload(await current().tab(), args.id, args.files), { videoTool: "upload" })
+  (args) => guard(async () => upload(await current().tab(), args.id, args.files, args.after), { videoTool: "upload" })
 );
 server.registerTool(
   "drag",
@@ -41246,7 +42612,7 @@ server.registerTool(
       snapshot_id: snapshotId,
       value: external_exports.number().optional().describe("A range input's value to set."),
       modifiers: external_exports.array(external_exports.enum(["Alt", "Ctrl", "Meta", "Shift"])).optional().describe("Keys held through a drag from a point or a selection by text."),
-      quiet
+      after
     }
   },
   (args) => guard(
@@ -41273,7 +42639,7 @@ server.registerTool(
   {
     title: "Paste",
     description: "Pastes text with Ctrl+V from the browser's own clipboard (the machine's clipboard is never touched), clicking into the element first when an id is given. Faster than type for long text; the page sees a real paste of plain text, which an editor such as Google Docs gives the formatting at the caret.",
-    inputSchema: inputOf({ text: external_exports.string(), id: id.optional(), ...replayOnly({ not_before: notBefore }), expect_focus: expectFocus, quiet })
+    inputSchema: inputOf({ text: external_exports.string(), id: id.optional(), ...replayOnly({ not_before: notBefore }), expect_focus: expectFocus, after })
   },
   (args, extra) => guard(
     async () => {
@@ -41281,7 +42647,7 @@ server.registerTool(
       return paste(await current().tab(), args.text, args.id, {
         notBefore: parseNotBefore(args.not_before),
         expectFocus: args.expect_focus,
-        quiet: args.quiet,
+        after: args.after,
         signal: extra.signal
       });
     },

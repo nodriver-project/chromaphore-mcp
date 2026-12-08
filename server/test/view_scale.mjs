@@ -81,12 +81,12 @@ check(
 // The target's middle as the image shows it.
 const mid = { x: 1530, y: 720 };
 const inImage = { x: Math.round(mid.x * scale), y: Math.round(mid.y * scale) };
-r = await call('click', { x: inImage.x, y: inImage.y, snapshot_id: snap, quiet: true });
+r = await call('click', { x: inImage.x, y: inImage.y, snapshot_id: snap, after: 'none' });
 const clicks = await js('window.__clicks');
 const last = clicks.at(-1);
 check(!r.isError && last?.[2] === 'target' && Math.abs(last[0] - mid.x) <= 4 && Math.abs(last[1] - mid.y) <= 4, `a point in image pixels with snapshot_id landed at ${JSON.stringify(last)} (meant ${mid.x},${mid.y})`);
 // The same numbers as CSS pixels miss the target.
-r = await call('click', { x: inImage.x, y: inImage.y, quiet: true });
+r = await call('click', { x: inImage.x, y: inImage.y, after: 'none' });
 check((await js('window.__clicks')).at(-1)?.[2] !== 'target', 'the same numbers without snapshot_id are CSS pixels and miss it');
 
 // hover and drag read image points the same way.
@@ -97,7 +97,7 @@ check(/^The pointer is at \(/.test(r.text) && over.includes('target'), `hover at
 await call('eval_js', { expression: 'window.__drag.length = 0' });
 const dFrom = { x: 250, y: 550 };
 const dTo = { x: 700, y: 550 };
-r = await call('drag', { from_x: Math.round(dFrom.x * scale), from_y: Math.round(dFrom.y * scale), x: Math.round(dTo.x * scale), y: Math.round(dTo.y * scale), snapshot_id: snap, quiet: true });
+r = await call('drag', { from_x: Math.round(dFrom.x * scale), from_y: Math.round(dFrom.y * scale), x: Math.round(dTo.x * scale), y: Math.round(dTo.y * scale), snapshot_id: snap, after: 'none' });
 const dr = await js('window.__drag');
 const down = dr.find((e) => e[0] === 'mousedown');
 const up = dr.find((e) => e[0] === 'mouseup');

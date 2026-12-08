@@ -174,23 +174,23 @@ check(Object.values(ids).every(Boolean), 'every element of the test is listed');
 
 // The frame's field had the focus, then a field of the main document took it:
 // keys meant for the frame's field are refused, naming the main field.
-await call('click', { id: ids.frameField, quiet: true });
-await call('click', { id: ids.main, quiet: true });
+await call('click', { id: ids.frameField, after: 'none' });
+await call('click', { id: ids.main, after: 'none' });
 await noKeys();
 r = await call('type', { text: 'no', exact: true, expect_focus: ids.frameField });
 let seen = await keysSeen();
 check(/^Nothing sent: .* does not have the keyboard focus; input "Main field" #main has it/.test(r.text) && seen.none, `expect_focus on the frame field refused once the main field took the focus, and named it; no key reached the page (${JSON.stringify(seen)})`);
 
 // An input inside an open shadow root passes when it has the focus.
-await call('click', { id: ids.shadow, quiet: true });
-r = await call('type', { text: 'in', exact: true, expect_focus: ids.shadow, quiet: true });
+await call('click', { id: ids.shadow, after: 'none' });
+r = await call('type', { text: 'in', exact: true, expect_focus: ids.shadow, after: 'none' });
 const shadowValue = await js(`document.getElementById('openHost').shadowRoot.querySelector('input').value`);
 check(!/Nothing sent/.test(r.text) && shadowValue === 'in', `an input in an open shadow root passed the check (${JSON.stringify(shadowValue)})`);
 
 // Inside a closed shadow root the innermost element script reaches is the
 // host: the refusal names it, which shows why. The browser's own reading
 // sees the field itself: the keys go through, and a refusal names it.
-await call('click', { id: ids.hidden, quiet: true });
+await call('click', { id: ids.hidden, after: 'none' });
 await noKeys();
 r = await call('type', { text: 'x', exact: true, expect_focus: ids.hidden });
 seen = await keysSeen();
@@ -209,18 +209,18 @@ if (!modern) {
 // designMode): the body, listed as a textbox of its own, has the focus, and
 // the frame element counts as having it too.
 for (const [name, frameId, bodyId] of [['bodyEd', ids.bodyEd, ids.bodyText], ['design', ids.design, ids.designText]]) {
-  await call('click', { id: frameId, quiet: true });
-  r = await call('type', { text: 'ok', exact: true, expect_focus: bodyId, quiet: true });
-  const r2 = await call('type', { text: '!', exact: true, expect_focus: frameId, quiet: true });
+  await call('click', { id: frameId, after: 'none' });
+  r = await call('type', { text: 'ok', exact: true, expect_focus: bodyId, after: 'none' });
+  const r2 = await call('type', { text: '!', exact: true, expect_focus: frameId, after: 'none' });
   const got = await js(`document.getElementById('${name}').contentDocument.body.textContent`);
   check(!/Nothing sent/.test(r.text) && !/Nothing sent/.test(r2.text) && got === 'ok!', `the ${name} frame's editable body has the focus, by its own id and by its frame's (${JSON.stringify(got)})`);
 }
 
 // An element in a frame of another site cannot be checked: refused at once.
-await call('click', { id: ids.far, quiet: true });
+await call('click', { id: ids.far, after: 'none' });
 // The far frame's own keys reach its server: one probe key shows the
 // reporting works, so a zero below means something.
-await call('press', { keys: 'x', quiet: true });
+await call('press', { keys: 'x', after: 'none' });
 await new Promise((res) => setTimeout(res, 500));
 const probe = farKeys;
 await noKeys();
@@ -230,13 +230,13 @@ if (!modern) {
   check(probe >= 1 && r.isError && /frame of another site.*Leave expect_focus out/.test(r.text) && seen.none, `expect_focus on an element in a frame of another site is refused; no key reached it (probe key counted ${probe}, ${JSON.stringify(seen)})`);
 } else {
   check(probe >= 1 && !r.isError && !/Nothing sent/.test(r.text) && seen.far === 1 && seen.main === 0, `expect_focus on the focused field of a frame of another site is checked by the browser and the key goes there (${JSON.stringify(seen)})`);
-  await call('click', { id: ids.main, quiet: true });
+  await call('click', { id: ids.main, after: 'none' });
   await noKeys();
   r = await call('type', { text: 'x', exact: true, expect_focus: ids.far });
   seen = await keysSeen();
   check(/^Nothing sent: .* does not have the keyboard focus; input "Main field" #main has it/.test(r.text) && seen.none, `and refused when the main field has the focus (${r.text.split('\n')[0]}; ${JSON.stringify(seen)})`);
   await noKeys();
-  await call('click', { id: ids.far, quiet: true });
+  await call('click', { id: ids.far, after: 'none' });
   r = await call('type', { text: 'x', exact: true, expect_focus: ids.main });
   seen = await keysSeen();
   check(/^Nothing sent: .* does not have the keyboard focus; input "Far field" has it/.test(r.text) && seen.none, `a refusal names the field of the frame of another site that has the focus (${r.text.split('\n')[0]})`);
@@ -249,8 +249,8 @@ for (const [name, fid] of [['data:', dataField], ['sandboxed', sandField]]) {
     check(false, `the ${name} frame's field is listed with an id, so its refusal can be checked`);
     continue;
   }
-  r = await call('click', { id: fid, quiet: true });
-  await call('press', { keys: 'x', quiet: true });
+  r = await call('click', { id: fid, after: 'none' });
+  await call('press', { keys: 'x', after: 'none' });
   const frameProbe = (await keysSeen()).frames;
   await noKeys();
   r = await call('type', { text: 'x', exact: true, expect_focus: fid });
@@ -267,7 +267,7 @@ for (const [name, fid] of [['data:', dataField], ['sandboxed', sandField]]) {
 
 // Cancellation: a burst stops sending when the request is cancelled, and no
 // submit Enter follows.
-await call('click', { id: ids.notes, quiet: true });
+await call('click', { id: ids.notes, after: 'none' });
 await call('eval_js', { expression: "document.getElementById('ta').value = ''; window.__keys.length = 0" });
 const ac = new AbortController();
 const t0 = Date.now();
@@ -297,7 +297,7 @@ const m = await js('window.__mouse');
 console.log(`  answer: ${r.text.replace(/\n+/g, ' | ')}`);
 check(/^Not dragged: gone, .*\(let go where it was grabbed\)\.$/.test(r.text) && m.down === 1 && m.up === 1, `a drag whose target left on the press was answered gone, and the page saw the button come up (downs ${m.down}, ups ${m.up})`);
 await call('eval_js', { expression: 'window.__mouse.down = 0; window.__mouse.up = 0; window.__armGone = false' });
-r = await call('click', { x: from.x, y: from.y, quiet: true });
+r = await call('click', { x: from.x, y: from.y, after: 'none' });
 const mc = await js('window.__mouse');
 check(!r.isError && /^Clicked at/.test(r.text) && mc.down === 1 && mc.up === 1, `the next click went through (downs ${mc.down}, ups ${mc.up})`);
 
@@ -311,7 +311,7 @@ const dnd = await js('window.__dnd');
 console.log(`  native drag: answer "${r.text.split('\n')[0]}"; page saw ${JSON.stringify(dnd)}`);
 check(/^Dragged from .* \(native drag, dropped\)\.\nThe page took the press as a native drag/.test(r.text) && dnd.includes('dragstart:dragme') && dnd.includes('drop:dropzone'), `a native drag from a point was answered as one (the page saw ${JSON.stringify(dnd)})`);
 await call('eval_js', { expression: 'window.__mouse.down = 0; window.__mouse.up = 0' });
-r = await call('click', { x: from.x, y: from.y, quiet: true });
+r = await call('click', { x: from.x, y: from.y, after: 'none' });
 const mn = await js('window.__mouse');
 check(/^Clicked at/.test(r.text) && mn.down === 1 && mn.up === 1, `the click after it went through (${r.text.split('\n')[0]}; downs ${mn.down}, ups ${mn.up})`);
 

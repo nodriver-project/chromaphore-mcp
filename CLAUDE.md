@@ -20,11 +20,11 @@ Imports flow strictly downward (`LAYER` rule in `tools/check_conventions.mjs`):
 1  runtime       launcher.ts, video.ts, browser.ts
 2  capabilities  install.ts, canvas.ts
 3  editors       editors/index.ts, editors/docs.ts
-4  actions       actions.ts, browser_tools.ts
+4  actions       actions.ts, browser_tools.ts, form.ts
 5  entrypoint    server.ts
 ```
 
-Same-layer imports are allowed only within `editors/` (`editors/index.ts` and `editors/docs.ts` share the `Editor` interface), from `browser.ts` to `video.ts` (one video recorder per browser instance), and from `browser_tools.ts` to `actions.ts` (shared helper reuse).
+Same-layer imports are allowed only within `editors/` (`editors/index.ts` and `editors/docs.ts` share the `Editor` interface), from `browser.ts` to `video.ts` (one video recorder per browser instance), and from `browser_tools.ts` or `form.ts` to `actions.ts` (shared helper reuse).
 
 ## Where new code goes
 
@@ -56,6 +56,8 @@ A curated subset of Chromaphore's custom CDP commands and NoDriver's agent tool 
   - `node test/ids_unit.mjs`
   - `node test/bursts_unit.mjs`
   - `node test/canvas_unit.mjs`
+  - `node test/form_unit.mjs`
+  - `node test/open_options_unit.mjs`
   - `node test/video_unit.mjs`
   - `node test/conventions_unit.mjs`
 - **Live tests (requires Chromaphore `chrome.exe`):** see `docs/RELEASE.md`, section "Live test matrix".

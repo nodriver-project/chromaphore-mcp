@@ -145,7 +145,7 @@ if (!modern) {
   await call('eval_js', { expression: 'caretAtSpot(1, 0, 6)' });
   r = await call('observe');
   check(docsOf(r.text).length === 0 && !/Canvas text/.test(r.text), 'observe on a Docs-like page has no Docs line and no canvas text');
-  r = await call('click', { id: noop, quiet: true });
+  r = await call('click', { id: noop, after: 'none' });
   check(!r.isError && docsOf(r.text).length === 0, 'an action answers without a Docs line');
   console.log('SKIP the Docs caret and selection lines: this browser predates Page.agentCanvasText (a Chromaphore build newer than release 2.0.0 has it)');
   await finish();
@@ -213,10 +213,10 @@ check(one(d, 'Docs: no caret and no selection show (the document does not have t
 
 // At the end of an action's answer, plain and quiet.
 await call('eval_js', { expression: 'caretAtSpot(1, 0, 6)' });
-for (const quiet of [false, true]) {
-  r = await call('click', { id: noop, quiet });
+for (const after of ['changes', 'none', 'full']) {
+  r = await call('click', { id: noop, after });
   const last = bodyOf(r.text).split('\n').at(-1);
-  check(!r.isError && last === 'Docs caret: after "Plain words here. Second" and before " line of text Fourth line".', `a ${quiet ? 'quiet' : 'plain'} action's answer ends with the caret line (${JSON.stringify(last)})`);
+  check(!r.isError && last === 'Docs caret: after "Plain words here. Second" and before " line of text Fourth line".', `an action with after="${after}" ends with the caret line (${JSON.stringify(last)})`);
 }
 
 // A page without the signature, with the same canvas and caret: no line.
@@ -226,7 +226,7 @@ await call('eval_js', { expression: 'caretAtSpot(1, 0, 6)' });
 r = await call('observe');
 check(/Canvas text in view:/.test(r.text) && docsOf(r.text).length === 0, 'observe there has no Docs line');
 const noop2 = /^([a-z]+\d+) button "Nothing"/m.exec(r.text)?.[1];
-r = await call('click', { id: noop2, quiet: true });
+r = await call('click', { id: noop2, after: 'none' });
 check(!r.isError && docsOf(r.text).length === 0, 'an action there has no Docs line');
 
 await finish();

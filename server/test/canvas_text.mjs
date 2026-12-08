@@ -135,7 +135,7 @@ if (!modern) {
   // An older browser: the listing as before, aiming by text refused plainly.
   check(!/Canvas text/.test(r.text), 'the listing has no canvas text section');
   const editId = /^([a-z]+\d+) button "Edit line"/m.exec(r.text)?.[1];
-  r = await call('click', { id: editId, quiet: true });
+  r = await call('click', { id: editId, after: 'none' });
   check(!r.isError && !/Canvas text/.test(r.text), 'an action answers without canvas text');
   for (const [tool, args] of [['click', { text_after: 'Plain' }], ['hover', { text_before: 'Plain' }], ['drag', { select: 'Plain' }]]) {
     r = await call(tool, args);
@@ -164,15 +164,15 @@ r = await call('click', { id: editId });
 const changed = r.text.slice(r.text.indexOf('Canvas text changed:'));
 check(/Canvas text changed:\n {2}- A line that ends here\n {2}\+ A line that was edited(\n|$)/.test(r.text) && changed.split('\n').filter((l) => /^ {2}[+-] /.test(l)).length === 2, `the action's answer gives the changed line only (${JSON.stringify(changed.split('\n').slice(0, 4))})`);
 // A selection drawn over text changes no line.
-r = await call('click', { id: selId, quiet: true });
+r = await call('click', { id: selId, after: 'none' });
 check(!r.isError && !/Canvas text/.test(r.text), 'a translucent selection over the text is no change (quiet answer)');
 
 // A scroll changes many lines: one summary line.
-r = await call('scroll', { direction: 'down', amount: 400, quiet: true });
+r = await call('scroll', { direction: 'down', amount: 400, after: 'none' });
 const summary = /Canvas text in view changed: (\d+) line\(s\) show now, from "([^"]*)" to "([^"]*)"\./.exec(r.text);
 console.log(`  ${summary?.[0]}`);
 check(!!summary && /^Filler line number \d+ of the long document\.$/.test(summary[2]) && !/^ {2}[+-] /m.test(r.text), 'a scroll is told as one summary line: how many lines show, the first and the last');
-r = await call('scroll', { direction: 'up', amount: 2000, quiet: true });
+r = await call('scroll', { direction: 'up', amount: 2000, after: 'none' });
 check(/Canvas text in view changed: \d+ line\(s\) show now, from "Plain “quotes” and bold words\."/.test(r.text), 'scrolling back is told the same way');
 
 const near = (a, b) => !!a && !!b && Math.abs(a.x - b.x) <= 0.5 && Math.abs(a.y - b.y) <= 0.5;
@@ -184,37 +184,37 @@ const lastDown = () => js('window.__down.at(-1) ?? null');
 // run after it.
 await reset();
 let want1 = await js('pointOf(0, 1, 0)');
-r = await call('click', { text_before: 'Plain ', text_after: '“quotes”', quiet: true });
+r = await call('click', { text_before: 'Plain ', text_after: '“quotes”', after: 'none' });
 let down = await lastDown();
 check(/^Clicked between "Plain " and "“quotes”" at \(\d+(\.\d)?, \d+(\.\d)?\)\.$/m.test(r.text), `the answer names the place by its text (${r.text.split('\n')[0]})`);
 check(near(down, want1), `the click landed within half a pixel of the start of "“quotes”" (${JSON.stringify(down)} against ${JSON.stringify(want1)})`);
 // The same gap with the space after the place: the end of "Plain".
 await reset();
 want1 = await js('pointOf(0, 0, 5)');
-r = await call('click', { text_before: 'Plain', text_after: ' “quotes”', quiet: true });
+r = await call('click', { text_before: 'Plain', text_after: ' “quotes”', after: 'none' });
 down = await lastDown();
 check(!r.isError && near(down, want1), `with the space after the place, the end of "Plain" (${JSON.stringify(down)} against ${JSON.stringify(want1)})`);
 // Inside a run, and with text_after alone.
 await reset();
 want1 = await js('pointOf(2, 0, 4)');
-r = await call('click', { text_after: 'quick brown', quiet: true });
+r = await call('click', { text_after: 'quick brown', after: 'none' });
 down = await lastDown();
 check(!r.isError && /^Clicked before "quick brown"/.test(r.text) && near(down, want1), `text_after alone: before "quick" (${JSON.stringify(down)} against ${JSON.stringify(want1)})`);
 // A line's end: the space between two lines, after the place, and before it.
 await reset();
 want1 = await js('pointOf(3, 0, 22)');
-r = await call('click', { text_before: 'was edited', text_after: '\nand the next', quiet: true });
+r = await call('click', { text_before: 'was edited', text_after: '\nand the next', after: 'none' });
 down = await lastDown();
 check(!r.isError && near(down, want1), `a line break after the place is the end of the line before (${JSON.stringify(down)} against ${JSON.stringify(want1)})`);
 await reset();
 want1 = await js('pointOf(4, 0, 0)');
-r = await call('click', { text_before: 'was edited ', text_after: 'and the next', quiet: true });
+r = await call('click', { text_before: 'was edited ', text_after: 'and the next', after: 'none' });
 down = await lastDown();
 check(!r.isError && near(down, want1), `a space before the place is the start of the line after (${JSON.stringify(down)} against ${JSON.stringify(want1)})`);
 // Two runs glued with no gap: "italics" then ".".
 await reset();
 want1 = await js('pointOf(1, 2, 0)');
-r = await call('click', { text_before: 'italics', text_after: '.', quiet: true });
+r = await call('click', { text_before: 'italics', text_after: '.', after: 'none' });
 down = await lastDown();
 check(!r.isError && Math.abs(down.x - want1.x) <= 0.5, `between two glued runs (${JSON.stringify(down)} against ${JSON.stringify(want1)})`);
 
@@ -227,7 +227,7 @@ r = await call('click', { text_after: 'the ' });
 moved = await js('[window.__moves, window.__down.length]');
 const several = /^(\d+) places in the canvas text in view read "the "\. Nothing was done\. Give more text around it/.exec(r.text);
 check(r.isError && !!several && Number(several[1]) > 2 && moved[0] === 0 && moved[1] === 0, `several matches are refused with their count, nothing moved (${r.text.split('\n')[0]})`);
-r = await call('click', { text_before: 'Plain', text_after: '  \u00a0“quotes”', quiet: true });
+r = await call('click', { text_before: 'Plain', text_after: '  \u00a0“quotes”', after: 'none' });
 check(!r.isError, 'any run of whitespace in the caller\'s text counts as one space');
 r = await call('click', { id: editId, text_after: 'Plain' });
 check(r.isError && /one of them/.test(r.text), 'an id together with text is refused');
@@ -245,7 +245,7 @@ check(/^The pointer is before "bold" at /.test(r.text) && near(last, want1), `ho
 await reset();
 const from = await js('pointOf(2, 0, 4)');
 const to = await js('pointOf(2, 0, 15)');
-r = await call('drag', { select: 'quick brown', text_before: 'The ', quiet: true });
+r = await call('drag', { select: 'quick brown', text_before: 'The ', after: 'none' });
 const d = await js('[window.__down.at(-1) ?? null, window.__up.at(-1) ?? null]');
 check(/^Dragged over "quick brown" from \(.*\) to \(.*\) \(pointer drag, released\)\./.test(r.text) && near(d[0], from) && near(d[1], to), `drag with select pressed at the start and let go at the end (${JSON.stringify(d)} against ${JSON.stringify([from, to])})`);
 r = await call('drag', { select: 'the' });
@@ -261,7 +261,7 @@ check(r.isError && /^No place in the canvas text in view reads/.test(r.text), 't
 // reports its canvas change lines.
 await call('eval_js', { expression: "window.doc[3] = [['Before offscreen none', FONT]]; redraw(3);" });
 await call('observe', { offscreen: 'none' });
-r = await call('click', { id: editId, quiet: true });
+r = await call('click', { id: editId, after: 'none' });
 check(
   !/not comparable/.test(r.text) && /Canvas text changed:/.test(r.text),
   `quiet action after observe(offscreen: "none") is comparable and shows canvas change (${r.text.replace(/\n+/g, ' | ')})`,

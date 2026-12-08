@@ -191,7 +191,19 @@ export function formatChange(snap: any, tabId: string, letters: string, printed?
 export function formatQuietChange(snap: any, letters: string): string {
   const d = snap.delta;
   if (!d || snap.baseline === false) {
-    return 'The page is not comparable with its last listing (a new document, or a listing too old); call observe to list it.';
+    const lines: string[] = [];
+    if (snap.url) lines.push(`URL now ${snap.url}`);
+    if (snap.title) lines.push(`Title now ${JSON.stringify(clip(snap.title, 100))}`);
+    for (const l of snap.layers ?? []) {
+      lines.push(
+        `Open on top: ${l.kind} ${JSON.stringify(clip(l.name, 80))}${l.blocking ? ' (blocks the page behind it)' : ''}.`,
+      );
+    }
+    lines.push(...heardLines(snap));
+    lines.push(
+      'The page is not comparable with its last listing (a new document, or a listing too old); call observe to list it.',
+    );
+    return lines.join('\n');
   }
   const id = (label: string | undefined) => idOf(label, letters) ?? '(no id)';
   const lines: string[] = [];
@@ -203,7 +215,7 @@ export function formatQuietChange(snap: any, letters: string): string {
   }
   for (const l of d.layersClosed ?? []) lines.push(`Closed: ${l.kind} ${JSON.stringify(clip(l.name, 80))}`);
   const n = (d.added?.length ?? 0) + (d.removed?.length ?? 0) + (d.changed?.length ?? 0);
-  if (n) lines.push(`${n} element change(s) not listed (quiet); observe lists the page.`);
+  if (n) lines.push(`${n} element change(s) not listed (after: "none"); observe lists the page.`);
   if (d.focus) lines.push(d.focus.label ? `Focus on ${id(d.focus.label)}` : 'Focus left the listed elements');
   if (d.scroll) lines.push(`Scrolled to ${d.scroll.x},${d.scroll.y}`);
   lines.push(...heardLines(snap));

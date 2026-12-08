@@ -28,6 +28,7 @@ const ALLOWED_SAME_LAYER = new Set([
   'editors/index.ts->editors/docs.ts',
   'editors/docs.ts->editors/index.ts',
   'browser_tools.ts->actions.ts',
+  'form.ts->actions.ts',
 ]);
 
 const TEXT_EXTENSIONS = new Set([

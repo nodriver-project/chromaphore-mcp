@@ -12,10 +12,10 @@ The TypeScript modules under `server/src/` sit in six layers (0 at the bottom, 5
 | 1 | runtime | `launcher.ts`, `video.ts`, `browser.ts` |
 | 2 | capabilities | `install.ts`, `canvas.ts` |
 | 3 | editors | `editors/index.ts`, `editors/docs.ts` |
-| 4 | actions | `actions.ts`, `browser_tools.ts` |
+| 4 | actions | `actions.ts`, `browser_tools.ts`, `form.ts` |
 | 5 | entrypoint | `server.ts` |
 
-- A module in `server/src/` imports only from lower ranks, except for the three documented same-layer pairs: `browser.ts` importing `video.ts`, `editors/index.ts` with `editors/docs.ts`, and `browser_tools.ts` importing `actions.ts`. [checked: LAYER]
+- A module in `server/src/` imports only from lower ranks, except for the four documented same-layer pairs: `browser.ts` importing `video.ts`, `editors/index.ts` with `editors/docs.ts`, `browser_tools.ts` importing `actions.ts`, and `form.ts` importing `actions.ts`. [checked: LAYER]
 - Every new file under `server/src/` is added to `RANKS` in `tools/check_conventions.mjs` and the table above in the same change. [checked: LAYER]
 - `server/src/editors/` modules stay decoupled from `actions.ts`, `browser.ts`, and `server.ts`: they accept `EditorPage` from `editors/index.ts` and read only the canvas snapshot plus isolated-world DOM queries. [checked: LAYER]
 - Runtime code under `server/src/` uses only Node built-ins (`node:*`), `@modelcontextprotocol/sdk`, and `zod`; avoid adding npm dependencies that bloat `plugin/dist/server.mjs` and `plugin/THIRD_PARTY_NOTICES.md`. [convention]

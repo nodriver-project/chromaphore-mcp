@@ -8,11 +8,12 @@ import * as act from './actions.js';
 import { Browser, ToolError } from './browser.js';
 import * as whole from './browser_tools.js';
 import { CdpError } from './cdp.js';
+import { fillForm } from './form.js';
 import { DEFAULT_MINUTES, MAX_MINUTES } from './video.js';
 import { checkInstall, install } from './install.js';
 import { moveFromChromeleon, removePendingReleases, sweepPageCounts } from './paths.js';
 
-const VERSION = '0.5.0';
+const VERSION = '0.6.0';
 
 // The replay options (not_before, type's seed, and a burst's check against
 // the text it must leave) need values only a caller's own pipeline makes, so
@@ -30,7 +31,7 @@ const REPLAY_GUIDE = `The replay options are on, for input whose time or text a 
 
 const INSTRUCTIONS =`Tools for driving the Chromaphore browser, a Chromium build whose input is timed like a person's and whose fingerprint is set per launch. Use them to test or debug a site, reproduce a bug with real input, or read pages through a real browser.
 
-Loop: browser_open, then navigate. Every action (click, type, press, scroll, hover, navigate) waits for the page to settle and answers with what changed, so you rarely need observe after one. Call observe for a full listing of the page; call view only when the text is not enough (it costs about 1,500 tokens).
+Loop: browser_open, then navigate. Every action (click, type, fill_form, press, scroll, hover, navigate) waits for the page to settle and answers with what changed (after: "changes" by default; pass after: "none" to suppress the element listing or after: "full" for the whole page listing), so you rarely need observe after one. Call observe for a full listing of the page; call view only when the text is not enough (it costs about 1,500 tokens).
 
 Elements are named by ids like a12 from the listings. Each page gets its own letters (a12 on one page, b12 on the next after a navigation, a reload or in another tab); a page restored by going back keeps its letters. An id stays valid while its element is on its page, across scrolls and later listings; one from a page the tab has left, or a gone element, is refused with the reason, never used on another element. Clicks move a real pointer along a curved path and scroll the element into view first; typing is human-paced, so long texts take seconds.
 
@@ -40,7 +41,7 @@ Where there is no element to aim at, such as text an editor draws itself (Google
 ${REPLAY ? `
 ${REPLAY_GUIDE}
 ` : ''}
-Native controls have their own tools (select, fill_date, pick_color, upload, drag); use them rather than typing into such fields. clipboard reads or sets the browser's own clipboard. To read a page or call an API without a tab, use fetch. To see a page's network traffic, wrap the steps in record_start and record_stop. To record a tab to MP4 video with a timeline sidecar, use video_start, video_pause, video_resume, video_mark and video_stop. The skill chromaphore:browser has more.`;
+Native controls have their own tools (select, fill_date, pick_color, upload, drag); use them rather than typing into such fields, or fill_form to fill up to 30 form fields in one call. clipboard reads or sets the browser's own clipboard. To read a page or call an API without a tab, use fetch. To see a page's network traffic, wrap the steps in record_start and record_stop. To record a tab to MP4 video with a timeline sidecar, use video_start, video_pause, video_resume, video_mark and video_stop. The skill chromaphore:browser has more.`;
 
 const server = new McpServer({ name: 'browser', version: VERSION }, { instructions: INSTRUCTIONS });
 let browser: Browser | null = null;
@@ -98,10 +99,12 @@ const snapshotId = z
   .string()
   .optional()
   .describe("The snapshot whose image the point was read off (s3): the point is then in that image's pixels, which view's note gives when they are not the view's CSS pixels. It must be of this tab's current page.");
-const quiet = z
-  .boolean()
+const after = z
+  .enum(['none', 'changes', 'full'])
   .optional()
-  .describe('Answer without the changed elements (what opened on top, the focus and announcements stay); for pages such as Google Docs where every key changes much of the listing.');
+  .describe(
+    'What listing to return after the action settles: changes (default: what changed since the last listing), none (suppress the element listing; layers opened/closed, focus, announcements and canvas/editor lines stay), or full (the whole page listing, as observe gives it).',
+  );
 const notBefore = z
   .union([z.string(), z.number()])
   .optional()
@@ -318,10 +321,11 @@ server.registerTool(
   {
     title: 'Navigate',
     description:
-      'Loads a URL in the selected tab, or goes back, forward or reloads, then waits for the page to settle and answers with its listing.',
+      'Loads a URL in the selected tab, or goes back, forward or reloads, then waits for the page to settle and answers with the listing (full listing on a new document, or a delta on a same-document hash navigation unless after: "full" or "none" is passed).',
     inputSchema: {
       url: z.string().optional(),
       action: z.enum(['back', 'forward', 'reload']).optional().describe('Instead of a URL.'),
+      after,
     },
   },
   (args) =>
@@ -396,7 +400,7 @@ server.registerTool(
       button: z.enum(['left', 'right', 'middle']).optional(),
       count: z.number().int().min(1).max(3).optional().describe('2 for a double click (a word), 3 for a triple (a paragraph).'),
       modifiers: z.array(z.enum(['Alt', 'Ctrl', 'Meta', 'Shift'])).optional().describe('Keys held during the click (Shift extends a selection).'),
-      quiet,
+      after,
     },
   },
   (args) =>
@@ -424,6 +428,7 @@ server.registerTool(
       x: px('A point to move to instead of an element').optional(),
       y: px('Its y').optional(),
       snapshot_id: snapshotId,
+      after,
     },
   },
   (args) =>
@@ -431,9 +436,9 @@ server.registerTool(
       async () => {
         const tab = await current().tab();
         const place = textPlace(args, 'Hover over');
-        if (place) return act.hoverText(tab, place);
+        if (place) return act.hoverText(tab, place, args);
         const p = inView(tab, point(args, 'Hover'), args.snapshot_id);
-        return p ? act.hoverAt(tab, p) : act.hover(tab, args.id!);
+        return p ? act.hoverAt(tab, p, args) : act.hover(tab, args.id!, args);
       },
       { videoTool: 'hover' },
     ),
@@ -486,7 +491,7 @@ server.registerTool(
         .describe("Pace against this browser's typist: 2 is twice as fast, 0.5 half (default 1). The browser stops at about 110 words a minute, whatever the speed."),
       ...replayOnly({ not_before: notBefore }),
       expect_focus: expectFocus,
-      quiet,
+      after,
       ...replayOnly({
         dry_run: z
           .boolean()
@@ -530,7 +535,7 @@ server.registerTool(
       times: z.number().int().min(1).max(50).optional(),
       ...replayOnly({ not_before: notBefore }),
       expect_focus: expectFocus,
-      quiet,
+      after,
     }),
   },
   (args, extra) =>
@@ -540,7 +545,7 @@ server.registerTool(
         return act.press(await current().tab(), args.keys, args.times, {
           notBefore: act.parseNotBefore(args.not_before),
           expectFocus: args.expect_focus,
-          quiet: args.quiet,
+          after: args.after,
           signal: extra.signal,
         });
       },
@@ -559,7 +564,7 @@ server.registerTool(
       amount: z.number().int().min(1).max(100000).optional().describe('CSS pixels (default 400).'),
       id: id.optional(),
       pace: z.enum(['read', 'flick']).optional().describe('read (default) or flick for a long jump.'),
-      quiet,
+      after,
     },
   },
   (args) => guard(async () => act.scroll(await current().tab(), args), { videoTool: 'scroll' }),
@@ -570,9 +575,13 @@ server.registerTool(
   {
     title: 'Answer a dialog',
     description: 'Accepts or dismisses the alert, confirm, prompt or leave-page dialog open on the selected tab.',
-    inputSchema: { accept: z.boolean(), text: z.string().optional().describe("A prompt dialog's answer.") },
+    inputSchema: {
+      accept: z.boolean(),
+      text: z.string().optional().describe("A prompt dialog's answer."),
+      after,
+    },
   },
-  (args) => guard(async () => act.answerDialog(await current().tab(), args.accept, args.text), { videoTool: 'dialog' }),
+  (args) => guard(async () => act.answerDialog(await current().tab(), args.accept, args.text, args.after), { videoTool: 'dialog' }),
 );
 
 server.registerTool(
@@ -607,14 +616,54 @@ server.registerTool(
 );
 
 server.registerTool(
+  'fill_form',
+  {
+    title: 'Fill a form',
+    description:
+      'Fills up to 30 form fields in one call, in the order given: text fields, textareas, contenteditable editors, native <select> dropdowns (one option per field; use select for multiple options), checkboxes and radios, date/time fields, colour fields and range sliders, each by its id. Reads every field back after filling and watches the form between fields: stops immediately if filling one adds new fields, removes or disables a later target, opens a blocking dialog or navigates. A later target the page re-created is found again by its label, and a popup left open at the end is dismissed with Escape. For a select give the option\'s visible text or value; for a checkbox or radio give "true" or "false"; for a date/time field the value attribute form (2024-05-03, 14:30, 2024-05-03T14:30, 2024-05, 2024-W18); for a colour field #rrggbb; for a slider a number. Does not submit the form.',
+    inputSchema: {
+      fields: z
+        .array(
+          z
+            .object({
+              id: id.describe("The field's element id from a listing, such as a3."),
+              value: z.string().describe('What to put in the field.'),
+              how: z
+                .enum(['auto', 'keys', 'paste'])
+                .optional()
+                .describe('Text input mode: auto (default: type short values, paste long or multi-line ones), keys (type), or paste (Ctrl+V).'),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(30)
+        .describe('The fields to fill, in order (1 to 30 per call).'),
+      exact: z.boolean().optional().describe('No typos at all while typing.'),
+      after,
+    },
+  },
+  (args, extra) =>
+    guard(
+      async () =>
+        fillForm(await current().tab(), {
+          fields: args.fields,
+          exact: args.exact,
+          after: args.after,
+          signal: extra.signal,
+        }),
+      { videoTool: 'fill_form' },
+    ),
+);
+
+server.registerTool(
   'select',
   {
     title: 'Pick in a dropdown',
     description:
       'Picks options in a <select> the way a person does (opens its list and clicks, or uses the keys when the list cannot open). values: one for a dropdown, the exact set for a multiple list; each matches an option by its visible text or its value. A wrong value is refused with the options there are.',
-    inputSchema: { id, values: z.array(z.string()).min(1) },
+    inputSchema: { id, values: z.array(z.string()).min(1), after },
   },
-  (args) => guard(async () => act.select(await current().tab(), args.id, args.values), { videoTool: 'select' }),
+  (args) => guard(async () => act.select(await current().tab(), args.id, args.values, args.after), { videoTool: 'select' }),
 );
 
 server.registerTool(
@@ -623,9 +672,9 @@ server.registerTool(
     title: 'Fill a date or time field',
     description:
       'Fills an input of type date, time, datetime-local, month or week part by part, as typed by a person. value as the field\'s value attribute takes it: 2024-05-03, 14:30, 2024-05-03T14:30, 2024-05, 2024-W18.',
-    inputSchema: { id, value: z.string() },
+    inputSchema: { id, value: z.string(), after },
   },
-  (args) => guard(async () => act.fillDate(await current().tab(), args.id, args.value), { videoTool: 'fill_date' }),
+  (args) => guard(async () => act.fillDate(await current().tab(), args.id, args.value, args.after), { videoTool: 'fill_date' }),
 );
 
 server.registerTool(
@@ -633,9 +682,9 @@ server.registerTool(
   {
     title: 'Pick a colour',
     description: 'Sets an input of type color through its own picker. value as #rrggbb.',
-    inputSchema: { id, value: z.string().regex(/^#[0-9a-fA-F]{6}$/) },
+    inputSchema: { id, value: z.string().regex(/^#[0-9a-fA-F]{6}$/), after },
   },
-  (args) => guard(async () => act.pickColor(await current().tab(), args.id, args.value), { videoTool: 'pick_color' }),
+  (args) => guard(async () => act.pickColor(await current().tab(), args.id, args.value, args.after), { videoTool: 'pick_color' }),
 );
 
 server.registerTool(
@@ -644,9 +693,9 @@ server.registerTool(
     title: 'Choose files',
     description:
       'Clicks a file field (or the button or label that opens one) and answers its file chooser with these files, as a person picking them would. Paths are on this machine; relative ones are from the working folder. For a folder field, one folder.',
-    inputSchema: { id, files: z.array(z.string()).min(1) },
+    inputSchema: { id, files: z.array(z.string()).min(1), after },
   },
-  (args) => guard(async () => act.upload(await current().tab(), args.id, args.files), { videoTool: 'upload' }),
+  (args) => guard(async () => act.upload(await current().tab(), args.id, args.files, args.after), { videoTool: 'upload' }),
 );
 
 server.registerTool(
@@ -669,7 +718,7 @@ server.registerTool(
       snapshot_id: snapshotId,
       value: z.number().optional().describe("A range input's value to set."),
       modifiers: z.array(z.enum(['Alt', 'Ctrl', 'Meta', 'Shift'])).optional().describe('Keys held through a drag from a point or a selection by text.'),
-      quiet,
+      after,
     },
   },
   (args) =>
@@ -699,7 +748,7 @@ server.registerTool(
     title: 'Paste',
     description:
       "Pastes text with Ctrl+V from the browser's own clipboard (the machine's clipboard is never touched), clicking into the element first when an id is given. Faster than type for long text; the page sees a real paste of plain text, which an editor such as Google Docs gives the formatting at the caret.",
-    inputSchema: inputOf({ text: z.string(), id: id.optional(), ...replayOnly({ not_before: notBefore }), expect_focus: expectFocus, quiet }),
+    inputSchema: inputOf({ text: z.string(), id: id.optional(), ...replayOnly({ not_before: notBefore }), expect_focus: expectFocus, after }),
   },
   (args, extra) =>
     guard(
@@ -708,7 +757,7 @@ server.registerTool(
         return act.paste(await current().tab(), args.text, args.id, {
           notBefore: act.parseNotBefore(args.not_before),
           expectFocus: args.expect_focus,
-          quiet: args.quiet,
+          after: args.after,
           signal: extra.signal,
         });
       },

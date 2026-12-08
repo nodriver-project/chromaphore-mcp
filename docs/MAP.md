@@ -8,7 +8,7 @@ Generated index of `server/src/`, `tools/`, `plugin/`, and `server/test/`.
 | Layer | Module | Lines | Summary | Local imports |
 |---|---|---:|---|---|
 | 0 (foundation) | `server/src/cdp.ts` | 114 | A CDP connection over --remote-debugging-pipe: commands go to the browser's file descriptor 3 and answers and events come from its 4, each message one JSON text ended by a NUL b... | — |
-| 0 (foundation) | `server/src/listing.ts` | 254 | Turns Page.captureAgentSnapshot's answer into the text the model reads: one line per element, with the id it acts by, and after an action only what changed. | — |
+| 0 (foundation) | `server/src/listing.ts` | 266 | Turns Page.captureAgentSnapshot's answer into the text the model reads: one line per element, with the id it acts by, and after an action only what changed. | — |
 | 0 (foundation) | `server/src/paths.ts` | 306 | Where the plugin keeps the browser and its profiles. | — |
 | 1 (runtime) | `server/src/browser.ts` | 753 | One browser process and its tabs. | `./cdp.js`, `./video.js`, `./paths.js` |
 | 1 (runtime) | `server/src/launcher.ts` | 68 | Starts the browser detached, with this process's file descriptors 3 and 4 (the pipe to the server) as its own 3 and 4, prints its pid and exits. | `./paths.js` |
@@ -17,9 +17,10 @@ Generated index of `server/src/`, `tools/`, `plugin/`, and `server/test/`.
 | 2 (capabilities) | `server/src/install.ts` | 178 | browser_install: the latest full build from the GitHub Releases page, checked against the SHA-256 GitHub publishes for every asset, unpacked under %LOCALAPPDATA%\Chromaphore\bro... | `./browser.js`, `./paths.js` |
 | 3 (editors) | `server/src/editors/docs.ts` | 257 | Google Docs: where the caret is and what is selected, as text, from facts only true of Docs (docs/DESIGN.md, "Editor modules"; measured by the lead on a real document, 2026-11-1... | `../canvas.js`, `./index.js` |
 | 3 (editors) | `server/src/editors/index.ts` | 36 | Editor modules: what an editor that draws its own text (Google Docs) shows of its caret and selection, as text. | `../canvas.js`, `./docs.js` |
-| 4 (actions) | `server/src/actions.ts` | 2073 | What each browser tool does with the custom CDP commands. | `./cdp.js`, `./browser.js`, `./canvas.js`, `./editors/index.js`, `./listing.js` |
+| 4 (actions) | `server/src/actions.ts` | 2111 | What each browser tool does with the custom CDP commands. | `./cdp.js`, `./browser.js`, `./canvas.js`, `./editors/index.js`, `./listing.js` |
 | 4 (actions) | `server/src/browser_tools.ts` | 175 | The tools that work on the whole browser rather than a tab: reading a URL without a tab, recording the traffic, and the fingerprint report. | `./browser.js`, `./listing.js`, `./actions.js` |
-| 5 (entrypoint) | `server/src/server.ts` | 917 | The MCP server Claude Code starts: browser tools over the Chromaphore browser's custom CDP commands. | `./actions.js`, `./browser.js`, `./browser_tools.js`, `./cdp.js`, `./video.js`, `./install.js`, `./paths.js` |
+| 4 (actions) | `server/src/form.ts` | 1639 | The fill_form tool: fills up to 30 form fields in one call, in order, reading each back and watching the form between fields via Page.agentSettle's control census, stopping at t... | `./cdp.js`, `./browser.js`, `./listing.js`, `./actions.js` |
+| 5 (entrypoint) | `server/src/server.ts` | 966 | The MCP server Claude Code starts: browser tools over the Chromaphore browser's custom CDP commands. | `./actions.js`, `./browser.js`, `./browser_tools.js`, `./cdp.js`, `./form.js`, `./video.js`, `./install.js`, `./paths.js` |
 
 ### Key exports by module
 
@@ -33,8 +34,9 @@ Generated index of `server/src/`, `tools/`, `plugin/`, and `server/test/`.
 - `server/src/install.ts`: `Progress`, `latestRelease`, `checkInstall`, `install`
 - `server/src/editors/docs.ts`: `Caret`, `DocsState`, `rgbaOf`, `docsLines`, `docs`
 - `server/src/editors/index.ts`: `EditorPage`, `Editor`, `editorLines`
-- `server/src/actions.ts`: `KeptImage`, `image`, `keepImage`, `scaleNote`, `pointsOfImage`, `observe`, `Point`, `parseNotBefore`, `click`, `clickAt`, `hover`, `hoverAt`, `TextPlace`, `clickText`, `hoverText`, `clipboard`, `KeyStep`, `Step`, `planBurst`, `burstText`, `textCheck`, `TypeOptions`, `seeded`, `type`, `keepAccount`, `playBurst`, `chordOf`, `press`, `scroll`, `withScheme`, `navigate`, `answerDialog`, `screenshot`, `evaluate`, `select`, `fillDate`, `pickColor`, `upload`, `dragText`, `drag`, `paste`
+- `server/src/actions.ts`: `KeptImage`, `image`, `keepImage`, `scaleNote`, `pointsOfImage`, `AfterMode`, `afterAction`, `observe`, `withPointer`, `Target`, `resolve`, `assertNoDialog`, `reveal`, `moveTo`, `MoveEnd`, `refusal`, `Point`, `parseNotBefore`, `worldOf`, `withSession`, `click`, `clickAt`, `hover`, `hoverAt`, `TextPlace`, `clickText`, `hoverText`, `releaseIfDown`, `clipboard`, `NO_TYPOS`, `KeyStep`, `Step`, `planBurst`, `CTRL`, `burstText`, `textCheck`, `TypeOptions`, `seeded`, `type`, `cancellable`, `keepAccount`, `playBurst`, `chordOf`, `press`, `scroll`, `withScheme`, `navigate`, `answerDialog`, `screenshot`, `evaluate`, `select`, `fillDate`, `pickColor`, `upload`, `dragText`, `drag`, `paste`
 - `server/src/browser_tools.ts`: `FetchOptions`, `fetchUrl`, `recordStart`, `recordStop`, `fingerprint`
+- `server/src/form.ts`: `MAX_FIELDS`, `PASTE_ABOVE_CHARS`, `FAMILIAR_TYPING_SPEED`, `TIME_BUDGET_MS`, `HowMode`, `FormFieldInput`, `FillFormOptions`, `ValidatedField`, `FieldKind`, `FieldReport`, `ValueVerdict`, `validateFields`, `classifyControl`, `kindNameOf`, `compareValue`, `parseBoolean`, `isSimpleColor`, `numberOf`, `near`, `CensusLayer`, `CensusControl`, `CensusDiff`, `FormCensus`, `diffCensus`, `describeControls`, `navigatedIn`, `fillForm`
 - `server/src/server.ts`: (entrypoint, no exports)
 
 ## Repo tooling (`tools/` and `server/build.mjs`)
@@ -65,6 +67,7 @@ Generated index of `server/src/`, `tools/`, `plugin/`, and `server/test/`.
 | `server/test/bursts_unit.mjs` | Pure pieces of bursts and points, without a browser: the text check (what press steps count as, which are refused), the account a burst gives when a step fails after keys went o... |
 | `server/test/canvas_unit.mjs` | Canvas text without a browser, on made-up Page.agentCanvasText answers: what a page cannot easily be made to show. |
 | `server/test/conventions_unit.mjs` | Unit tests for tools/check_conventions.mjs and tools/map.mjs without a browser. |
+| `server/test/form_unit.mjs` | Pure unit tests for fill_form's validation, control classification, value comparison, census diffing, and quiet-change wording without a browser. |
 | `server/test/ids_unit.mjs` | Pure pieces of the id scheme, without a browser: the settle line leaves the browser's labels out of element names (and leaves request hosts alone), and page letters run a, b, ... |
 | `server/test/open_options_unit.mjs` | Unit tests for browser_open's extensions and software_playready_sites validation. |
 | `server/test/video_unit.mjs` | VideoRecorder and path resolution unit tests without a browser. |
@@ -80,6 +83,7 @@ Generated index of `server/src/`, `tools/`, `plugin/`, and `server/test/`.
 | `server/test/docs_canvas_live.mjs` | The built server on a real Google Docs document, with a browser that reads canvas text (newer than release 2.0.0): the listing ends with the document's text and a Docs line; a c... |
 | `server/test/docs_editor.mjs` | The Google Docs editor module (src/editors/docs.ts) on a local page that imitates Docs' signature: a canvas of class kix-canvas-tile-content drawn as canvas_text.mjs's page draw... |
 | `server/test/docs_live.mjs` | The built server on a real Google Docs document, which draws its text on a canvas: a click at a point moves the caret, a scripted burst with a typo fixed and an italic word land... |
+| `server/test/fill_form.mjs` | Live end-to-end test of fill_form and the after ("none" \| "changes" \| "full") option across text, textarea, contenteditable, password, select, checkbox, radio, date, colour, sli... |
 | `server/test/focus_cancel_fetch.mjs` | The focus check, cancellation, fetch's save_to and a drag whose release fails, on local pages: expect_focus follows open shadow roots and an editor whose editable is a frame's <... |
 | `server/test/id_checks.mjs` | The checks an id gets before it is acted on, as NoDriver makes them (bridge/session/IdCheck.java): an element that no longer reads as it was shown (refused once, then acted on),... |
 | `server/test/install.mjs` | Runs browser_install through the bundled server as Claude Code would, with progress notifications, then launches what it installed. |

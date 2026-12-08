@@ -29,6 +29,8 @@ Every push and pull request runs on Node 22:
    - `node server/test/ids_unit.mjs`
    - `node server/test/bursts_unit.mjs`
    - `node server/test/canvas_unit.mjs`
+   - `node server/test/form_unit.mjs`
+   - `node server/test/open_options_unit.mjs`
    - `node server/test/video_unit.mjs`
    - `node server/test/conventions_unit.mjs`
 
@@ -73,6 +75,8 @@ From `server/`:
 node test/ids_unit.mjs
 node test/bursts_unit.mjs
 node test/canvas_unit.mjs
+node test/form_unit.mjs
+node test/open_options_unit.mjs
 node test/video_unit.mjs
 node test/conventions_unit.mjs
 ```
@@ -85,6 +89,7 @@ Set `CHROMAPHORE_TEST_BROWSER` (or pass `<chrome.exe>` where accepted) to the ta
 |---|---|
 | `node test/smoke.mjs <chrome.exe>` | Core tools over stdio MCP on a local site |
 | `node test/phase2.mjs <chrome.exe>` | Native controls (`select`, `fill_date`, `pick_color`, `upload`), slider/drag, `paste`, `fetch`, traffic recording, `fingerprint` |
+| `node test/fill_form.mjs <chrome.exe>` | `fill_form` across text, textarea, contenteditable, select, checkbox/radio, date, colour, slider, census stop rules, popup dismiss, drift check, and `after` modes (`none`, `changes`, `full`) |
 | `node test/browser_input.mjs <chrome.exe>` | Human-timed mouse/keyboard input paths |
 | `node test/points_and_bursts.mjs <chrome.exe>` | Coordinate clicks/drags, scripted bursts, `expect_focus` (replay options off) |
 | `node test/focus_cancel_fetch.mjs <chrome.exe>` | Shadow-DOM/iframe focus checks, cancelled bursts, `fetch` `save_to`, refused drags |

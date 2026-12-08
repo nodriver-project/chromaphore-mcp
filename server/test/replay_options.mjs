@@ -62,8 +62,8 @@ for (const value of [...OFF, 'true']) {
   const instructions = client.getInstructions() ?? '';
   // The general options are listed either way, so an empty list cannot pass.
   check(
-    ['keys', 'speed', 'expect_focus', 'quiet'].every((k) => props('type').includes(k)) &&
-      ['expect_focus', 'quiet'].every((k) => props('press').includes(k) && props('paste').includes(k)) &&
+    ['keys', 'speed', 'expect_focus', 'after'].every((k) => props('type').includes(k)) &&
+      ['expect_focus', 'after'].every((k) => props('press').includes(k) && props('paste').includes(k)) &&
       /expect_focus/.test(instructions),
     `[${label(value)}] type, press and paste list their general options, and the instructions name expect_focus`,
   );
@@ -175,7 +175,7 @@ const nothing = (s) => s[0] === '' && s[1] === 0 && s[2] === 0;
   let r = await d.call('browser_open', { profile: 'temp', headless: true, url: base });
   const notes = idIn(r.text, 'textbox "Notes"');
   check(!!notes, `the page is listed (${notes})`);
-  await d.call('click', { id: notes, quiet: true });
+  await d.call('click', { id: notes, after: 'none' });
 
   await d.call('eval_js', { expression: reset });
   r = await d.call('type', { id: notes, keys: ['abc'], text: 'abc' });
@@ -217,7 +217,7 @@ const nothing = (s) => s[0] === '' && s[1] === 0 && s[2] === 0;
   }
   // The general features still type.
   await d.call('eval_js', { expression: reset });
-  r = await d.call('type', { keys: ['ab', { bs: 1 }, 'c'], quiet: true });
+  r = await d.call('type', { keys: ['ab', { bs: 1 }, 'c'], after: 'none' });
   s = await state(d);
   check(!r.isError && s[0] === 'ac' && /it leaves "ac"/.test(r.text), `[off] a burst without text plays and says what it leaves (${JSON.stringify(s[0])})`);
   await d.call('browser_close');
@@ -254,7 +254,7 @@ const nothing = (s) => s[0] === '' && s[1] === 0 && s[2] === 0;
   // Times without a zone, and bursts the check refuses, before any key.
   r = await call('type', { text: 'x', not_before: '2026-11-16T10:00:00' });
   check(r.isError && /no time zone/.test(r.text), '[on] a not_before without a zone is refused');
-  await call('click', { id: notes, quiet: true });
+  await call('click', { id: notes, after: 'none' });
   await call('eval_js', { expression: reset });
   r = await call('type', { keys: ['ab', { bs: 3 }], text: '' });
   let s = await state({ js });
@@ -262,7 +262,7 @@ const nothing = (s) => s[0] === '' && s[1] === 0 && s[2] === 0;
   r = await call('type', { keys: ['ab', { press: 'ArrowLeft' }], text: 'ab' });
   s = await state({ js });
   check(/cannot follow .*ArrowLeft.*Leave text out/.test(r.text) && nothing(s), `[on] with text, an ArrowLeft press is refused before any key (${JSON.stringify(s)})`);
-  r = await call('type', { id: notes, keys: ['one', { press: 'Enter' }, 'two'], text: 'one\ntwo', quiet: true });
+  r = await call('type', { id: notes, keys: ['one', { press: 'Enter' }, 'two'], text: 'one\ntwo', after: 'none' });
   s = await state({ js });
   const focused = await js(`document.activeElement?.id ?? null`);
   check(!r.isError && /it leaves "one\\ntwo"/.test(r.text) && s[0] === 'one\ntwo', `[on] with text, {"press": "Enter"} counts as a newline (${JSON.stringify(s[0])}; focus on #${focused})`);
@@ -280,15 +280,15 @@ const nothing = (s) => s[0] === '' && s[1] === 0 && s[2] === 0;
   check(r.isError && Date.now() - t0 < 5000, `[on] a bad expect_focus id with not_before failed at once (${Date.now() - t0} ms)`);
 
   // press and paste with not_before and expect_focus.
-  await call('click', { id: notes, quiet: true });
+  await call('click', { id: notes, after: 'none' });
   await call('eval_js', { expression: reset });
   let when2 = Date.now() + 2500;
-  r = await call('press', { keys: 'Space', not_before: new Date(when2).toISOString(), expect_focus: notes, quiet: true });
+  r = await call('press', { keys: 'Space', not_before: new Date(when2).toISOString(), expect_focus: notes, after: 'none' });
   let ran2 = Date.parse(/Ran from ([^\s,]+)/.exec(r.text)?.[1] ?? '');
   const spaceAt = (await js(`window.__keys.filter(k => k.key === ' ').map(k => k.t)`))[0];
   check(!r.isError && ran2 >= when2 && spaceAt >= when2, `[on] press waited for not_before (ran ${ran2 - when2} ms after, the key ${spaceAt - when2} ms after)`);
   when2 = Date.now() + 2500;
-  r = await call('paste', { text: 'pasted', not_before: new Date(when2).toISOString(), expect_focus: notes, quiet: true });
+  r = await call('paste', { text: 'pasted', not_before: new Date(when2).toISOString(), expect_focus: notes, after: 'none' });
   ran2 = Date.parse(/Ran from ([^\s,]+)/.exec(r.text)?.[1] ?? '');
   s = await state({ js });
   check(!r.isError && ran2 >= when2 && s[0] === ' pasted', `[on] paste waited for not_before with the focus checked (${JSON.stringify(s[0])})`);
@@ -296,7 +296,7 @@ const nothing = (s) => s[0] === '' && s[1] === 0 && s[2] === 0;
   // The expect_focus id is resolved again after the wait: the field had the
   // focus when the call came, and left the page during not_before.
   const vanish = idIn((await call('observe')).text, 'textbox "Vanish field"');
-  await call('click', { id: vanish, quiet: true });
+  await call('click', { id: vanish, after: 'none' });
   await call('eval_js', { expression: "window.__keys.length = 0; setTimeout(() => document.getElementById('vanish').remove(), 1000)" });
   r = await call('type', { text: 'late', exact: true, not_before: new Date(Date.now() + 2500).toISOString(), expect_focus: vanish });
   const afterVanish = await js(`window.__keys.length`);
@@ -309,7 +309,7 @@ const nothing = (s) => s[0] === '' && s[1] === 0 && s[2] === 0;
     ['press', { keys: 'x' }],
     ['paste', { text: 'pasted' }],
   ]) {
-    await call('click', { id: notes, quiet: true });
+    await call('click', { id: notes, after: 'none' });
     await call('eval_js', { expression: reset });
     const ac = new AbortController();
     const until = Date.now() + 3000;
@@ -323,11 +323,11 @@ const nothing = (s) => s[0] === '' && s[1] === 0 && s[2] === 0;
   }
 
   // One seed gives one rhythm; another seed another.
-  await call('click', { id: notes, quiet: true });
+  await call('click', { id: notes, after: 'none' });
   const keyTimes = () => js(`window.__keys.filter(k => k.key.length === 1).map(k => k.ts)`);
   const gapsOf = async (seed) => {
     await call('eval_js', { expression: reset });
-    await call('type', { text: 'paced words here', exact: true, seed, quiet: true });
+    await call('type', { text: 'paced words here', exact: true, seed, after: 'none' });
     const k = await keyTimes();
     return k.slice(1).map((t, i) => Math.round(t - k[i]));
   };
@@ -348,7 +348,7 @@ const nothing = (s) => s[0] === '' && s[1] === 0 && s[2] === 0;
       s = await state({ js });
       check(r.isError && /^This browser predates (planning keys without sending them \(dry_run\)|logging the key events \(key_log\)): it needs a Chromaphore build newer than release 2\.0\.0\. Nothing was done\.$/.test(r.text) && nothing(s), `[on] ${Object.keys(extra)[0]} on this browser is refused in one sentence (${r.text})`);
     }
-    r = await call('type', { text: 'abc', exact: true, quiet: true });
+    r = await call('type', { text: 'abc', exact: true, after: 'none' });
     check(!r.isError && !/^Seed /m.test(r.text), '[on] this browser answers no seed line');
     console.log('SKIP dry_run, key_log, the key times from the timeline and the seed said: this browser predates the timeline of Input.dispatchKeystrokes (a Chromaphore build newer than release 2.0.0 has it)');
   } else {
@@ -357,7 +357,7 @@ const nothing = (s) => s[0] === '' && s[1] === 0 && s[2] === 0;
     const lines = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
     const burst = ['Plan ahead', { bs: 2 }, 'ad', { pause_ms: 300 }, '!'];
     // A plan, nothing sent.
-    await call('click', { id: notes, quiet: true });
+    await call('click', { id: notes, after: 'none' });
     await call('eval_js', { expression: reset });
     r = await call('type', { keys: burst, dry_run: true, key_log: log });
     s = await state({ js });
@@ -367,7 +367,7 @@ const nothing = (s) => s[0] === '' && s[1] === 0 && s[2] === 0;
     const plan = lines();
     check(plan.length === 1 && plan[0].dryRun === true && plan[0].seed === Number(seedOf?.[1]) && plan[0].events.length === Number(planned?.[2]) && new RegExp(`Logged ${plan[0].events.length} key event\\(s\\) as planned to `).test(r.text), `[on] dry_run with key_log logs the plan, its folder made (${plan.length} line(s))`);
     // The seed passed back gives that schedule.
-    r = await call('type', { keys: burst, seed: Number(seedOf?.[1]), key_log: log, quiet: true });
+    r = await call('type', { keys: burst, seed: Number(seedOf?.[1]), key_log: log, after: 'none' });
     s = await state({ js });
     const real = lines()[1];
     const sameKeys = !!real && real.events.length === plan[0].events.length && real.events.every((e, i) => e.key === plan[0].events[i].key && e.event === plan[0].events[i].event && Math.abs(e.timeMs - plan[0].events[i].timeMs) < 20);
@@ -377,15 +377,15 @@ const nothing = (s) => s[0] === '' && s[1] === 0 && s[2] === 0;
     // The time line from the timeline, against the page's own clock.
     await call('eval_js', { expression: reset });
     const when3 = Date.now() + 2500;
-    r = await call('type', { text: 'timed', exact: true, not_before: new Date(when3).toISOString(), quiet: true });
+    r = await call('type', { text: 'timed', exact: true, not_before: new Date(when3).toISOString(), after: 'none' });
     const t = /^Ran from (\S+) \(the first key down, (\d+) ms after not_before\) to (\S+) \(the last key up\), (\d+) ms\.$/m.exec(r.text);
     const firstKey = (await js('window.__keys[0]?.t ?? 0'));
     const from = Date.parse(t?.[1] ?? ''), to = Date.parse(t?.[3] ?? '');
     check(!!t && from >= when3 && Math.abs(from - when3 - Number(t[2])) <= 1 && Math.abs(firstKey - from) <= 50 && to - from === Number(t[4]) && to > from, `[on] with not_before the answer times the first key down and the last key up from the timeline (${t?.[0]}; the page saw the first key ${firstKey - from} ms off)`);
     // The seed said for a call that gave none, and the one given.
-    r = await call('type', { text: 'x', exact: true, quiet: true });
+    r = await call('type', { text: 'x', exact: true, after: 'none' });
     const drawn = /^Seed (\d+) \(typos not allowed\)/m.exec(r.text);
-    r = await call('type', { text: 'y', exact: true, seed: 4242, quiet: true });
+    r = await call('type', { text: 'y', exact: true, seed: 4242, after: 'none' });
     check(!!drawn && Number(drawn[1]) > 0 && /^Seed 4242 \(typos not allowed\)/m.test(r.text), `[on] the answer says the seed used (typos not allowed), drawn (${drawn?.[1]}) or given`);
     // Plain text dry_run (exact off) on a normal field says typos allowed.
     const plainDry = await call('type', { text: 'hello', dry_run: true });
@@ -403,7 +403,7 @@ const nothing = (s) => s[0] === '' && s[1] === 0 && s[2] === 0;
     await call('eval_js', { expression: reset });
     const blocked = path.join(dir, 'a-file');
     fs.writeFileSync(blocked, 'x');
-    r = await call('type', { text: 'kept', exact: true, key_log: path.join(blocked, 'keys.jsonl'), quiet: true });
+    r = await call('type', { text: 'kept', exact: true, key_log: path.join(blocked, 'keys.jsonl'), after: 'none' });
     s = await state({ js });
     check(!r.isError && /^Typed 4 character\(s\)/.test(r.text) && /^The key log could not be written to .*keys\.jsonl: /m.test(r.text) && s[0] === 'kept', `[on] a key log that cannot be written is told, and the answer keeps the rest (${JSON.stringify(s[0])})`);
     fs.rmSync(dir, { recursive: true, force: true });

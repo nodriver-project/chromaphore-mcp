@@ -195,14 +195,27 @@ async function canvasAfter(tab: Tab, wholeListing: boolean): Promise<string[]> {
   return [...canvasChange(before.lines, c.lines), ...(editor ?? [])];
 }
 
+// What to return once an action settles: "changes" (default: delta since the
+// last listing, or full on a new document), "none" (suppress the element
+// lines while keeping layers, focus, announcements and canvas/editor lines),
+// or "full" (the whole page listing, as observe gives it).
+export type AfterMode = 'none' | 'changes' | 'full';
+
 // The end of every action: settle on the action's own arm, then what changed.
-// Quiet leaves out the element lines (what opened on top, focus and
-// announcements stay), for editors whose every key changes much of the page.
-async function afterAction(tab: Tab, said: string[], outcome?: any, quiet = false): Promise<string> {
+export async function afterAction(
+  tab: Tab,
+  said: string[],
+  outcome?: any,
+  after: AfterMode = 'changes',
+): Promise<string> {
   const lines = [...said];
   for (const ev of outcome?.events ?? []) lines.push(`It led to ${describeEvent(ev)}.`);
   const work = (async () => {
     const report = await settle(tab, outcome?.actionId);
+    if (after === 'full') {
+      const captured = await capture(tab, {});
+      return { report, snap: captured.snap, opts: captured.opts };
+    }
     const opts = tab.lastListingId ? tab.lastListingOptions : DEFAULT_LISTING_OPTIONS;
     const nonDefault =
       opts.offscreenMode !== DEFAULT_LISTING_OPTIONS.offscreenMode ||
@@ -221,8 +234,13 @@ async function afterAction(tab: Tab, said: string[], outcome?: any, quiet = fals
   const unsettled = settleLine(r.report);
   if (unsettled) lines.push(unsettled);
   const id = remember(tab, r.snap, r.opts);
-  const whole = !quiet && (!r.snap.delta || r.snap.baseline === false);
-  const change = quiet ? formatQuietChange(r.snap, tab.letters) : formatChange(r.snap, tab.id, tab.letters, shownOn(tab));
+  const whole = after === 'full' || (after === 'changes' && (!r.snap.delta || r.snap.baseline === false));
+  const change =
+    after === 'full'
+      ? formatListing(r.snap, tab.id, tab.letters, shownOn(tab))
+      : after === 'none'
+        ? formatQuietChange(r.snap, tab.letters)
+        : formatChange(r.snap, tab.id, tab.letters, shownOn(tab));
   lines.push(...noticesOf(tab), '', change, ...(await canvasAfter(tab, whole)));
   return withSnapshotId(lines.join('\n'), id);
 }
@@ -253,7 +271,7 @@ async function pointerParams(tab: Tab): Promise<{ pointerX: number; pointerY: nu
   return { pointerX: p.x, pointerY: p.y };
 }
 
-async function withPointer<T>(tab: Tab, call: (p: { pointerX: number; pointerY: number }) => Promise<T>): Promise<T> {
+export async function withPointer<T>(tab: Tab, call: (p: { pointerX: number; pointerY: number }) => Promise<T>): Promise<T> {
   try {
     return await call(await pointerParams(tab));
   } catch (e) {
@@ -271,13 +289,13 @@ async function withPointer<T>(tab: Tab, call: (p: { pointerX: number; pointerY: 
 // another tab, from naming whatever has that label now: such an id is refused.
 // The label then gives the element's agentNodeId (Page.agentNodesAlive),
 // which Page.resolveAgentNode takes.
-interface Target {
+export interface Target {
   backendNodeId: number;
   frameId: string;
   label: string;
 }
 
-async function resolve(tab: Tab, id: string): Promise<Target> {
+export async function resolve(tab: Tab, id: string): Promise<Target> {
   const m = /^([a-z]+)(\d+)$/i.exec(id.trim());
   if (!m) throw new ToolError(`"${id}" is not an element id; ids look like a12 and come from the listings.`);
   const page = pageOf(m[1].toLowerCase());
@@ -415,7 +433,7 @@ function readsAsNamed(seen: Shown, now: string): boolean {
   return label.includes(name) || text.includes(name) || (!!label && name.includes(label));
 }
 
-function assertNoDialog(tab: Tab): void {
+export function assertNoDialog(tab: Tab): void {
   if (tab.dialog) {
     const d = tab.dialog;
     throw new ToolError(
@@ -425,7 +443,7 @@ function assertNoDialog(tab: Tab): void {
 }
 
 // Brings the element into view the way a person would (wheel, not a jump).
-async function reveal(tab: Tab, t: Target): Promise<string | null> {
+export async function reveal(tab: Tab, t: Target): Promise<string | null> {
   const r = await withPointer(tab, (p) =>
     tab.send('Input.revealElement', { backendNodeId: t.backendNodeId, frameId: t.frameId, ...p }, 20_000),
   );
@@ -453,7 +471,7 @@ const MOVE_REFUSALS: Record<string, string> = {
   timeout: 'it took too long',
 };
 
-async function moveTo(tab: Tab, t: Target, end?: MoveEnd, modifiers = 0): Promise<any> {
+export async function moveTo(tab: Tab, t: Target, end?: MoveEnd, modifiers = 0): Promise<any> {
   const once = () =>
     withPointer(tab, (p) =>
       tab.send(
@@ -471,13 +489,13 @@ async function moveTo(tab: Tab, t: Target, end?: MoveEnd, modifiers = 0): Promis
 
 // How a move ends: a click, its press and release in one command. No tool
 // sends a press without its release; a drag is Input.performDrag, whole.
-interface MoveEnd {
+export interface MoveEnd {
   action: 'click';
   button?: string;
   clickCount?: number;
 }
 
-function refusal(verb: string, t: Target, r: any): string {
+export function refusal(verb: string, t: Target, r: any): string {
   const why = MOVE_REFUSALS[r.outcome] ?? r.outcome;
   const hit = r.hit ? ` (${r.hit}${r.hitKind ? `, ${r.hitKind}` : ''})` : '';
   return `Did not ${verb} ${t.label}: ${why}${hit}.${r.reason && !MOVE_REFUSALS[r.reason] ? ` ${r.reason}` : ''}`;
@@ -607,7 +625,7 @@ function timesLine(notBefore: number | undefined, began: number, ended: number):
 // (dom_wrapper_world.cc, EnsureInspectorIsolatedWorldWithName) and a new one
 // in a new document, so no context id is kept to go stale (context ids start
 // again in a new renderer process).
-async function worldOf(tab: Tab): Promise<number> {
+export async function worldOf(tab: Tab): Promise<number> {
   const w = await onActivePage(() => tab.send('Page.createIsolatedWorld', { frameId: tab.targetId, worldName: 'chromaphore' }));
   return w.executionContextId as number;
 }
@@ -741,7 +759,7 @@ async function framesOf(tab: Tab, localRoot: string): Promise<string[]> {
 // Runs `fn` on the session that can resolve the frame's backend node ids:
 // the tab's, or one attached to the frame's own target (a frame of another
 // process) for the call; null when there is none.
-async function withSession<T>(tab: Tab, frameId: string, fn: (send: (m: string, p?: object) => Promise<any>) => Promise<T>): Promise<T | null> {
+export async function withSession<T>(tab: Tab, frameId: string, fn: (send: (m: string, p?: object) => Promise<any>) => Promise<T>): Promise<T | null> {
   if (frameId === tab.targetId) return fn((m, p = {}) => tab.send(m, p));
   const conn = tab.browser.conn;
   let sessionId: string;
@@ -826,7 +844,7 @@ function modifierBits(names: string[] = []): number {
 export async function click(
   tab: Tab,
   id: string,
-  opts: { button?: string; count?: number; modifiers?: string[]; quiet?: boolean } = {},
+  opts: { button?: string; count?: number; modifiers?: string[]; after?: AfterMode } = {},
 ): Promise<string> {
   assertNoDialog(tab);
   const t = await resolve(tab, id);
@@ -836,7 +854,7 @@ export async function click(
   const r = await moveTo(tab, t, end, modifierBits(opts.modifiers));
   if (r.outcome !== 'clicked') return refusal('click', t, r);
   const landed = r.hit ? ` (the press landed on ${r.hit})` : '';
-  return afterAction(tab, [`Clicked ${id}${landed}.`], r.actionOutcome, opts.quiet);
+  return afterAction(tab, [`Clicked ${id}${landed}.`], r.actionOutcome, opts.after);
 }
 
 // A click at a point of the view, where no element can be aimed at: in text an
@@ -844,7 +862,7 @@ export async function click(
 export async function clickAt(
   tab: Tab,
   p: Point,
-  opts: { button?: string; count?: number; modifiers?: string[]; quiet?: boolean } = {},
+  opts: { button?: string; count?: number; modifiers?: string[]; after?: AfterMode } = {},
 ): Promise<string> {
   assertNoDialog(tab);
   await checkPoint(tab, p);
@@ -852,25 +870,25 @@ export async function clickAt(
   const r = await moveToPoint(tab, p, end, modifierBits(opts.modifiers));
   if (r.outcome !== 'clicked') return pointRefusal('click at', p, r);
   const times = (opts.count ?? 1) > 1 ? ` ${opts.count} times` : '';
-  return afterAction(tab, [`Clicked at ${at(p)}${times}.`], r.actionOutcome, opts.quiet);
+  return afterAction(tab, [`Clicked at ${at(p)}${times}.`], r.actionOutcome, opts.after);
 }
 
-export async function hover(tab: Tab, id: string): Promise<string> {
+export async function hover(tab: Tab, id: string, opts: { after?: AfterMode } = {}): Promise<string> {
   assertNoDialog(tab);
   const t = await resolve(tab, id);
   const hidden = await reveal(tab, t);
   if (hidden) return `Not hovered. ${hidden}`;
   const r = await moveTo(tab, t);
   if (r.outcome !== 'arrived') return refusal('hover over', t, r);
-  return afterAction(tab, [`The pointer is on ${id}.`]);
+  return afterAction(tab, [`The pointer is on ${id}.`], r.actionOutcome, opts.after);
 }
 
-export async function hoverAt(tab: Tab, p: Point): Promise<string> {
+export async function hoverAt(tab: Tab, p: Point, opts: { after?: AfterMode } = {}): Promise<string> {
   assertNoDialog(tab);
   await checkPoint(tab, p);
   const r = await moveToPoint(tab, p);
   if (r.outcome !== 'arrived') return pointRefusal('move to', p, r);
-  return afterAction(tab, [`The pointer is at ${at(p)}.`]);
+  return afterAction(tab, [`The pointer is at ${at(p)}.`], r.actionOutcome, opts.after);
 }
 
 // --- aiming by text (a browser newer than release 2.0.0) -----------------
@@ -910,7 +928,7 @@ async function aimAt(tab: Tab, before: string | undefined, middle: string | unde
 export async function clickText(
   tab: Tab,
   place: TextPlace,
-  opts: { button?: string; count?: number; modifiers?: string[]; quiet?: boolean } = {},
+  opts: { button?: string; count?: number; modifiers?: string[]; after?: AfterMode } = {},
 ): Promise<string> {
   assertNoDialog(tab);
   const words = placeWords(place);
@@ -920,21 +938,21 @@ export async function clickText(
   const r = await moveToPoint(tab, p, end, modifierBits(opts.modifiers));
   if (r.outcome !== 'clicked') return pointRefusal(`click ${words} at`, p, r);
   const times = (opts.count ?? 1) > 1 ? ` ${opts.count} times` : '';
-  return afterAction(tab, [`Clicked ${words} at ${at(p)}${times}.`, ...(caution ? [caution] : [])], r.actionOutcome, opts.quiet);
+  return afterAction(tab, [`Clicked ${words} at ${at(p)}${times}.`, ...(caution ? [caution] : [])], r.actionOutcome, opts.after);
 }
 
-export async function hoverText(tab: Tab, place: TextPlace): Promise<string> {
+export async function hoverText(tab: Tab, place: TextPlace, opts: { after?: AfterMode } = {}): Promise<string> {
   assertNoDialog(tab);
   const words = placeWords(place);
   const { points, caution } = await aimAt(tab, place.before, undefined, place.after, 'aiming by text');
   const r = await moveToPoint(tab, points[0]);
   if (r.outcome !== 'arrived') return pointRefusal(`move ${words} at`, points[0], r);
-  return afterAction(tab, [`The pointer is ${words} at ${at(points[0])}.`, ...(caution ? [caution] : [])]);
+  return afterAction(tab, [`The pointer is ${words} at ${at(points[0])}.`, ...(caution ? [caution] : [])], r.actionOutcome, opts.after);
 }
 
 // When a drag answers that its own button is still down (buttonDown), the
 // button is let go where the pointer is, and the answer says so.
-async function releaseIfDown(tab: Tab, r: any): Promise<string | null> {
+export async function releaseIfDown(tab: Tab, r: any): Promise<string | null> {
   if (!r.buttonDown) return null;
   const p = tab.pointer ?? (await viewCentre(tab));
   try {
@@ -980,7 +998,7 @@ export async function clipboard(tab: Tab, opts: { set?: string; html?: boolean }
 // Human typing: 60-260 ms between keys, a thinking pause now and
 // then, and a rare typo, corrected at once, except where a wrong character
 // costs something.
-const NO_TYPOS = {
+export const NO_TYPOS = {
   inputTypes: ['password', 'number', 'tel', 'date', 'time', 'datetime-local', 'month', 'week', 'email', 'url'],
   autocompleteTokens: ['one-time-code'],
   autocompletePrefixes: ['cc-'],
@@ -1013,7 +1031,7 @@ export function planBurst(keys: KeyStep[]): Step[] {
 }
 
 const ALT = 1;
-const CTRL = 2;
+export const CTRL = 2;
 const META = 4;
 // Plain keys the text check counts as what they type.
 const TYPES_AS: Record<string, string> = { Enter: '\n', Tab: '\t', Space: ' ' };
@@ -1103,7 +1121,7 @@ export interface TypeOptions {
   speed?: number;
   notBefore?: number;
   expectFocus?: string;
-  quiet?: boolean;
+  after?: AfterMode;
   signal?: AbortSignal;
   // Replay options (server.ts lets them through only with the setting on).
   dryRun?: boolean;
@@ -1228,8 +1246,8 @@ export async function type(tab: Tab, opts: TypeOptions): Promise<string> {
       said.push(keyTimesLine(opts.notBefore, m.r) ?? timesLine(opts.notBefore, began, Date.now()));
     }
     if (logged) said.push(logged);
-    if (m.stopped) return keepAccount(said, () => afterAction(tab, said, outcome, opts.quiet));
-    return afterAction(tab, said, outcome, opts.quiet);
+    if (m.stopped) return keepAccount(said, () => afterAction(tab, said, outcome, opts.after));
+    return afterAction(tab, said, outcome, opts.after);
   }
   const seed = opts.seed ?? randomInt(0, 2 ** 47);
   const keystrokes = async (text: string, typos: number, part: number, readBack: boolean) => {
@@ -1285,8 +1303,8 @@ export async function type(tab: Tab, opts: TypeOptions): Promise<string> {
     said.push('Pressed Enter.');
   }
   if (opts.notBefore !== undefined) said.push(timesLine(opts.notBefore, began, Date.now()));
-  if (failed) return keepAccount(said, () => afterAction(tab, said, outcome, opts.quiet));
-  return afterAction(tab, said, outcome, opts.quiet);
+  if (failed) return keepAccount(said, () => afterAction(tab, said, outcome, opts.after));
+  return afterAction(tab, said, outcome, opts.after);
 }
 
 // --- typing on a browser newer than release 2.0.0 --------------------------
@@ -1295,7 +1313,7 @@ export async function type(tab: Tab, opts: TypeOptions): Promise<string> {
 // presses nothing (Input.dispatchKeyChord with phase up) replaces the typing
 // session under way, whose keys come up first (the browser's BR2; measured
 // 2026-11-17 on a page logging keydown and keyup by code: none left down).
-async function cancellable<T>(tab: Tab, signal: AbortSignal | undefined, call: Promise<T>): Promise<T> {
+export async function cancellable<T>(tab: Tab, signal: AbortSignal | undefined, call: Promise<T>): Promise<T> {
   if (!signal) return call;
   const stop = () => void tab.send('Input.dispatchKeyChord', { modifiers: 0, phase: 'up' }).catch(() => {});
   signal.addEventListener('abort', stop, { once: true });
@@ -1709,7 +1727,7 @@ export async function press(
   tab: Tab,
   keys: string,
   times = 1,
-  opts: { notBefore?: number; quiet?: boolean; expectFocus?: string; signal?: AbortSignal } = {},
+  opts: { notBefore?: number; after?: AfterMode; expectFocus?: string; signal?: AbortSignal } = {},
 ): Promise<string> {
   assertNoDialog(tab);
   const { modifiers, key } = chordOf(keys);
@@ -1729,12 +1747,12 @@ export async function press(
   }
   const said = [`Pressed ${keys}${times > 1 ? ` ${times} times` : ''}.`];
   if (opts.notBefore !== undefined) said.push(timesLine(opts.notBefore, began, Date.now()));
-  return afterAction(tab, said, outcome, opts.quiet);
+  return afterAction(tab, said, outcome, opts.after);
 }
 
 export async function scroll(
   tab: Tab,
-  opts: { direction: string; amount?: number; id?: string; pace?: string; quiet?: boolean },
+  opts: { direction: string; amount?: number; id?: string; pace?: string; after?: AfterMode },
 ): Promise<string> {
   assertNoDialog(tab);
   const over = opts.id ? await resolve(tab, opts.id) : null;
@@ -1760,14 +1778,14 @@ export async function scroll(
   };
   const said = [SAID[r.outcome] ?? `Not scrolled: ${r.outcome}${r.hit ? ` (${r.hit})` : ''}${r.reason ? `, ${r.reason}` : ''}.`];
   if (r.movedOver) said.push(`The hand moved over ${r.movedOver} to find something that scrolls.`);
-  return afterAction(tab, said, r.actionOutcome, opts.quiet);
+  return afterAction(tab, said, r.actionOutcome, opts.after);
 }
 
 export function withScheme(url: string): string {
   return /^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`;
 }
 
-export async function navigate(tab: Tab, opts: { url?: string; action?: string }): Promise<string> {
+export async function navigate(tab: Tab, opts: { url?: string; action?: string; after?: AfterMode }): Promise<string> {
   assertNoDialog(tab);
   tab.navigationReplaced();
   const { armId } = await onActivePage(() => tab.send('Page.agentSettleArm'));
@@ -1795,28 +1813,48 @@ export async function navigate(tab: Tab, opts: { url?: string; action?: string }
   } finally {
     tab.navigationReplaced();
   }
+  const mode: AfterMode = opts.after ?? 'changes';
   const lines = [said];
   const r = await tab.untilDialog(
     (async () => {
       const report = await settle(tab, armId);
-      const { snap, opts } = await capture(tab, {});
-      return { report, snap, opts };
+      if (mode === 'full') {
+        const { snap, opts: capOpts } = await capture(tab, {});
+        return { report, snap, opts: capOpts };
+      }
+      const capOpts = tab.lastListingId ? { since: tab.lastListingId, ...tab.lastListingOptions } : {};
+      let captured = await capture(tab, capOpts);
+      const nonDefault =
+        tab.lastListingId !== null &&
+        (tab.lastListingOptions.offscreenMode !== DEFAULT_LISTING_OPTIONS.offscreenMode ||
+          tab.lastListingOptions.scope !== DEFAULT_LISTING_OPTIONS.scope);
+      if (nonDefault && (!captured.snap.delta || captured.snap.baseline === false)) {
+        captured = await capture(tab, {});
+      }
+      return { report, snap: captured.snap, opts: captured.opts };
     })(),
   );
   if (r === 'dialog') return [...lines, ...noticesOf(tab), dialogLine(tab)].join('\n');
   const unsettled = settleLine(r.report);
   if (unsettled) lines.push(unsettled);
   const id = remember(tab, r.snap, r.opts);
-  lines.push(...noticesOf(tab), '', formatListing(r.snap, tab.id, tab.letters, shownOn(tab)), ...(await canvasListing(tab)));
+  const whole = mode === 'full' || (mode === 'changes' && (!r.snap.delta || r.snap.baseline === false));
+  const body =
+    mode === 'full'
+      ? formatListing(r.snap, tab.id, tab.letters, shownOn(tab))
+      : mode === 'none'
+        ? formatQuietChange(r.snap, tab.letters)
+        : formatChange(r.snap, tab.id, tab.letters, shownOn(tab));
+  lines.push(...noticesOf(tab), '', body, ...(await canvasAfter(tab, whole)));
   return withSnapshotId(lines.join('\n'), id);
 }
 
-export async function answerDialog(tab: Tab, accept: boolean, text?: string): Promise<string> {
+export async function answerDialog(tab: Tab, accept: boolean, text?: string, after?: AfterMode): Promise<string> {
   if (!tab.dialog) return 'No dialog is open.';
   const d = tab.dialog;
   await tab.send('Page.handleJavaScriptDialog', { accept, ...(text !== undefined ? { promptText: text } : {}) });
   tab.dialog = null;
-  return afterAction(tab, [`${accept ? 'Accepted' : 'Dismissed'} the ${d.type} dialog ${JSON.stringify(d.message)}.`]);
+  return afterAction(tab, [`${accept ? 'Accepted' : 'Dismissed'} the ${d.type} dialog ${JSON.stringify(d.message)}.`], undefined, after);
 }
 
 export async function screenshot(tab: Tab, file?: string, fullPage = false): Promise<string> {
@@ -1875,7 +1913,7 @@ async function handCommand(
   return { r, t, refused: `Not done on ${id}: ${parts.filter(Boolean).join(', ')}.` };
 }
 
-export async function select(tab: Tab, id: string, values: string[]): Promise<string> {
+export async function select(tab: Tab, id: string, values: string[], after?: AfterMode): Promise<string> {
   const { r, refused } = await handCommand(tab, id, 'Input.selectOptions', { values }, ['picked', 'already']);
   if (refused) {
     const options = r?.options?.length ? ` Its options: ${r.options.join('; ')}${r.optionCount > r.options.length ? ' …' : ''}.` : '';
@@ -1884,29 +1922,29 @@ export async function select(tab: Tab, id: string, values: string[]): Promise<st
   }
   const picked = r.selected.map((o: any) => JSON.stringify(o.text)).join(', ') || 'nothing';
   const said = r.outcome === 'already' ? `${id} already showed ${picked}.` : `Selected ${picked} in ${id} (by ${r.way}).`;
-  return afterAction(tab, [said], r.actionOutcome);
+  return afterAction(tab, [said], r.actionOutcome, after);
 }
 
-export async function fillDate(tab: Tab, id: string, value: string): Promise<string> {
+export async function fillDate(tab: Tab, id: string, value: string, after?: AfterMode): Promise<string> {
   const { r, refused } = await handCommand(tab, id, 'Input.fillDateTime', { value }, ['filled', 'already']);
   if (refused) return refused;
-  return afterAction(tab, [r.outcome === 'already' ? `${id} already held ${value}.` : `Filled ${id} with ${value}.`], r.actionOutcome);
+  return afterAction(tab, [r.outcome === 'already' ? `${id} already held ${value}.` : `Filled ${id} with ${value}.`], r.actionOutcome, after);
 }
 
-export async function pickColor(tab: Tab, id: string, value: string): Promise<string> {
+export async function pickColor(tab: Tab, id: string, value: string, after?: AfterMode): Promise<string> {
   const { r, refused } = await handCommand(tab, id, 'Input.pickColor', { value }, ['picked', 'already']);
   if (refused) return refused;
-  return afterAction(tab, [r.outcome === 'already' ? `${id} already held ${value}.` : `Picked ${value} in ${id}.`], r.actionOutcome);
+  return afterAction(tab, [r.outcome === 'already' ? `${id} already held ${value}.` : `Picked ${value} in ${id}.`], r.actionOutcome, after);
 }
 
-export async function upload(tab: Tab, id: string, files: string[]): Promise<string> {
+export async function upload(tab: Tab, id: string, files: string[], after?: AfterMode): Promise<string> {
   // Paths are the browser's machine's; relative ones are taken from the
   // working folder.
   const absolute = files.map((f) => path.resolve(f));
   const { r, refused } = await handCommand(tab, id, 'Input.chooseFiles', { files: absolute }, ['chosen'], 130_000);
   if (refused) return refused + (r?.opener ? ` Try the element that opens it: ${r.opener}.` : '');
   const field = r.field ? ` (${r.field}${r.accept ? `, accepts ${r.accept}` : ''})` : '';
-  return afterAction(tab, [`Chose ${absolute.length} file(s) for ${id}${field}.`], r.actionOutcome);
+  return afterAction(tab, [`Chose ${absolute.length} file(s) for ${id}${field}.`], r.actionOutcome, after);
 }
 
 // What Input.performDrag answered, told the same way for a drag of an element
@@ -1925,7 +1963,7 @@ function dragFailed(r: any): string {
 async function dragFromPoint(
   tab: Tab,
   from: Point,
-  opts: { to?: string; x?: number; y?: number; modifiers?: string[]; quiet?: boolean },
+  opts: { to?: string; x?: number; y?: number; modifiers?: string[]; after?: AfterMode },
   // How the answer names the drag (a selection by text), in place of its points.
   named?: { first: string; extra?: string | null },
 ): Promise<string> {
@@ -1966,7 +2004,7 @@ async function dragFromPoint(
   if (r.kind === 'native') {
     said.push('The page took the press as a native drag: what was under it (text already selected, a link, an image or a draggable element) was dragged, and no new selection was made.');
   }
-  return afterAction(tab, said, r.actionOutcome, opts.quiet);
+  return afterAction(tab, said, r.actionOutcome, opts.after);
 }
 
 // A selection by text: a drag from the start of `select` to its end, found
@@ -1974,12 +2012,12 @@ async function dragFromPoint(
 export async function dragText(
   tab: Tab,
   sel: { select: string; before?: string; after?: string },
-  opts: { modifiers?: string[]; quiet?: boolean },
+  opts: { modifiers?: string[]; after?: AfterMode },
 ): Promise<string> {
   assertNoDialog(tab);
   const { points, caution } = await aimAt(tab, sel.before, sel.select, sel.after, 'selecting by text');
   const [a, b] = points;
-  return dragFromPoint(tab, a, { x: b.x, y: b.y, modifiers: opts.modifiers, quiet: opts.quiet }, { first: `Dragged over ${quoted(sel.select)} from ${at(a)} to ${at(b)}`, extra: caution });
+  return dragFromPoint(tab, a, { x: b.x, y: b.y, modifiers: opts.modifiers, after: opts.after }, { first: `Dragged over ${quoted(sel.select)} from ${at(a)} to ${at(b)}`, extra: caution });
 }
 
 export async function drag(
@@ -1994,7 +2032,7 @@ export async function drag(
     value?: number;
     slot?: string;
     modifiers?: string[];
-    quiet?: boolean;
+    after?: AfterMode;
   },
 ): Promise<string> {
   assertNoDialog(tab);
@@ -2033,14 +2071,14 @@ export async function drag(
     said.push(`Its place in its list: ${r.grabIndexBefore} → ${r.grabIndexAfter} of ${r.siblingCount}.`);
   }
   if (r.valueBefore !== undefined) said.push(`Its value: ${r.valueBefore} → ${r.valueAfter}.`);
-  return afterAction(tab, said, r.actionOutcome, opts.quiet);
+  return afterAction(tab, said, r.actionOutcome, opts.after);
 }
 
 export async function paste(
   tab: Tab,
   text: string,
   id?: string,
-  opts: { notBefore?: number; quiet?: boolean; expectFocus?: string; signal?: AbortSignal } = {},
+  opts: { notBefore?: number; after?: AfterMode; expectFocus?: string; signal?: AbortSignal } = {},
 ): Promise<string> {
   assertNoDialog(tab);
   checkNotBefore(opts.notBefore);
@@ -2069,5 +2107,5 @@ export async function paste(
         : ' The field does not hold the text afterwards.';
   const said = [`Pasted ${text.length} character(s)${id ? ` into ${id}` : ''}${where}.${landed}`];
   if (opts.notBefore !== undefined) said.push(timesLine(opts.notBefore, began, Date.now()));
-  return afterAction(tab, said, r.actionOutcome, opts.quiet);
+  return afterAction(tab, said, r.actionOutcome, opts.after);
 }
