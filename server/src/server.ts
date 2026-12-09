@@ -41,7 +41,7 @@ Where there is no element to aim at, such as text an editor draws itself (Google
 ${REPLAY ? `
 ${REPLAY_GUIDE}
 ` : ''}
-Native controls have their own tools (select, fill_date, pick_color, upload, drag); use them rather than typing into such fields, or fill_form to fill up to 30 form fields in one call. clipboard reads or sets the browser's own clipboard. To read a page or call an API without a tab, use fetch. To see a page's network traffic, wrap the steps in record_start and record_stop. To record a tab to MP4 video with a timeline sidecar, use video_start, video_pause, video_resume, video_mark and video_stop. The skill chromaphore:browser has more.`;
+Native controls have their own tools (select_option, fill_date, pick_color, upload, drag); use them rather than typing into such fields, or fill_form to fill up to 30 form fields in one call. clipboard reads or sets the browser's own clipboard. To read a page or call an API without a tab, use fetch. To see a page's network traffic, wrap the steps in record_start and record_stop. To record a tab to MP4 video with a timeline sidecar, use video_start, video_pause, video_resume, video_mark and video_stop. The skill chromaphore:browser has more.`;
 
 const server = new McpServer({ name: 'browser', version: VERSION }, { instructions: INSTRUCTIONS });
 let browser: Browser | null = null;
@@ -620,7 +620,7 @@ server.registerTool(
   {
     title: 'Fill a form',
     description:
-      'Fills up to 30 form fields in one call, in the order given: text fields, textareas, contenteditable editors, native <select> dropdowns (one option per field; use select for multiple options), checkboxes and radios, date/time fields, colour fields and range sliders, each by its id. Reads every field back after filling and watches the form between fields: stops immediately if filling one adds new fields, removes or disables a later target, opens a blocking dialog or navigates. A later target the page re-created is found again by its label, and a popup left open at the end is dismissed with Escape. For a select give the option\'s visible text or value; for a checkbox or radio give "true" or "false"; for a date/time field the value attribute form (2024-05-03, 14:30, 2024-05-03T14:30, 2024-05, 2024-W18); for a colour field #rrggbb; for a slider a number. Does not submit the form.',
+      'Fills up to 30 form fields in one call, in the order given: text fields, textareas, contenteditable editors, native <select> dropdowns (one option per field; use select_option for multiple options), checkboxes and radios, date/time fields, colour fields and range sliders, each by its id. Reads every field back after filling and watches the form between fields: stops immediately if filling one adds new fields, removes or disables a later target, opens a blocking dialog or navigates. A later target the page re-created is found again by its label, and a popup left open at the end is dismissed with Escape. For a select give the option\'s visible text or value; for a checkbox or radio give "true" or "false"; for a date/time field the value attribute form (2024-05-03, 14:30, 2024-05-03T14:30, 2024-05, 2024-W18); for a colour field #rrggbb; for a slider a number. Does not submit the form.',
     inputSchema: {
       fields: z
         .array(
@@ -656,14 +656,14 @@ server.registerTool(
 );
 
 server.registerTool(
-  'select',
+  'select_option',
   {
     title: 'Pick in a dropdown',
     description:
       'Picks options in a <select> the way a person does (opens its list and clicks, or uses the keys when the list cannot open). values: one for a dropdown, the exact set for a multiple list; each matches an option by its visible text or its value. A wrong value is refused with the options there are.',
     inputSchema: { id, values: z.array(z.string()).min(1), after },
   },
-  (args) => guard(async () => act.select(await current().tab(), args.id, args.values, args.after), { videoTool: 'select' }),
+  (args) => guard(async () => act.select(await current().tab(), args.id, args.values, args.after), { videoTool: 'select_option' }),
 );
 
 server.registerTool(

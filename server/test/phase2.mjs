@@ -77,9 +77,9 @@ try {
   await call('browser_open', { headless: !process.argv.includes('--headed') });
   await call('record_start', { path: path.join(scratch, 'rec-phase2') });
   await call('navigate', { url: `${origin}/` }, 2500);
-  await call('select', { id: ids.Fruit, values: ['Cherry'] });
-  await call('select', { id: ids.Fruit, values: ['Durian'] });
-  await call('select', { id: ids.Colours, values: ['Red', 'Blue'] });
+  await call('select_option', { id: ids.Fruit, values: ['Cherry'] });
+  await call('select_option', { id: ids.Fruit, values: ['Durian'] });
+  await call('select_option', { id: ids.Colours, values: ['Red', 'Blue'] });
   await call('fill_date', { id: ids.Day, value: '2026-11-05' });
   await call('fill_date', { id: ids.Time, value: '14:30' });
   await call('pick_color', { id: ids.Colour, value: '#3366cc' });

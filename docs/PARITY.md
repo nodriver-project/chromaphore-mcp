@@ -52,9 +52,9 @@ Statuses:
 | `Input.probeMovementPersona` | input | `excluded` | — | Internal RNG parity probe between Chromium and NoDriver4j's `MovementPersona`, not an agent tool |
 | `Input.readClipboard` | chrome-extras | `wired` | `clipboard` (`actions.ts`) | Reads the browser's private clipboard |
 | `Input.readFocusedField` | input | `wired` | `type`, `press`, `paste`, `fill_form` (`actions.ts`, `browser.ts`, `form.ts`) | Verifies focus (`expect_focus`), watches focus during `fill_form` typing, and reads focused field text for burst checks |
-| `Input.revealElement` | input | `wired` | `click`, `hover`, `type`, `select`, `scroll` (`actions.ts`) | Scrolls an element into view on the real-input path before acting |
+| `Input.revealElement` | input | `wired` | `click`, `hover`, `type`, `select_option`, `scroll` (`actions.ts`) | Scrolls an element into view on the real-input path before acting |
 | `Input.scrollBy` | input | `wired` | `scroll` (`actions.ts`) | Human-timed wheel scrolling |
-| `Input.selectOptions` | input | `wired` | `select` (`actions.ts`) | Selects options in native `<select>` elements |
+| `Input.selectOptions` | input | `wired` | `select_option`, `fill_form` (`actions.ts`, `form.ts`) | Selects options in native `<select>` elements |
 | `Input.writeClipboard` | chrome-extras | `wired` | `clipboard` (`actions.ts`) | Writes to the browser's private clipboard |
 | `Page.agentAnnouncements` | perception | `excluded` | — | NoDriver `LiveRegionLines` poller; MCP reads listing and dialog deltas from `Page.captureAgentSnapshot` and `Page.agentSettle` |
 | `Page.agentCanvasText` | canvas-text | `wired` | `observe`, `click`, `hover`, `drag` (`canvas.ts`) | Reads 2D canvas text runs, bounds, fills, and `untrackedBitmap` flags |
@@ -105,7 +105,7 @@ Reference source: `C:\Users\leofo\IdeaProjects\NoDriver4j\src\main\java\org\nodr
 | `paste_text` | `wired` | `paste` | Browser-side paste |
 | Private clipboard | `mcp-only` | `clipboard` | Reads/writes Chromaphore's `--private-clipboard` |
 | `scroll_by`, `scroll_to_element` | `wired` | `scroll` | Element actions auto-reveal via `Input.revealElement`; `scroll` scrolls by delta |
-| `select_option` | `wired` | `select` | Native `<select>` options |
+| `select_option` | `wired` | `select_option` | Native `<select>` options |
 | Native date / colour inputs | `mcp-only` | `fill_date`, `pick_color` | Wired to `Input.fillDateTime` and `Input.pickColor` |
 | `fill_form` | `wired` | `fill_form` | Fills up to 30 fields (`fields: [{ id, value, how? }]`, `exact?`, `after?`) in one call with read-back and between-field census watching; secret refs stay excluded |
 | `drag` | `wired` | `drag` | Supports element ids, `(x, y)` points, or canvas text spans |

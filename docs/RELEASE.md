@@ -88,7 +88,7 @@ Set `CHROMAPHORE_TEST_BROWSER` (or pass `<chrome.exe>` where accepted) to the ta
 | Suite (from `server/`) | What it verifies |
 |---|---|
 | `node test/smoke.mjs <chrome.exe>` | Core tools over stdio MCP on a local site |
-| `node test/phase2.mjs <chrome.exe>` | Native controls (`select`, `fill_date`, `pick_color`, `upload`), slider/drag, `paste`, `fetch`, traffic recording, `fingerprint` |
+| `node test/phase2.mjs <chrome.exe>` | Native controls (`select_option`, `fill_date`, `pick_color`, `upload`), slider/drag, `paste`, `fetch`, traffic recording, `fingerprint` |
 | `node test/fill_form.mjs <chrome.exe>` | `fill_form` across text, textarea, contenteditable, select, checkbox/radio, date, colour, slider, census stop rules, popup dismiss, drift check, and `after` modes (`none`, `changes`, `full`) |
 | `node test/browser_input.mjs <chrome.exe>` | Human-timed mouse/keyboard input paths |
 | `node test/points_and_bursts.mjs <chrome.exe>` | Coordinate clicks/drags, scripted bursts, `expect_focus` (replay options off) |

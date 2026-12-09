@@ -164,7 +164,8 @@ try {
   const { tools } = await client.listTools();
   const byName = new Map(tools.map((t) => [t.name, t]));
   check(byName.has('fill_form'), 'fill_form tool is registered');
-  const acting = ['click', 'hover', 'type', 'press', 'scroll', 'drag', 'paste', 'select', 'fill_date', 'pick_color', 'upload', 'dialog', 'navigate', 'fill_form'];
+  check(byName.has('select_option') && !byName.has('select'), 'select_option tool is registered and select is removed');
+  const acting = ['click', 'hover', 'type', 'press', 'scroll', 'drag', 'paste', 'select_option', 'fill_date', 'pick_color', 'upload', 'dialog', 'navigate', 'fill_form'];
   for (const name of acting) {
     const props = Object.keys(byName.get(name)?.inputSchema?.properties ?? {});
     check(props.includes('after') && !props.includes('quiet'), `${name} exposes after and not quiet`);
@@ -214,7 +215,7 @@ try {
   };
   check(Object.values(ids).every(Boolean), `all form controls found (${Object.entries(ids).filter(([, v]) => !v).map(([k]) => k).join(', ') || 'all 28'})`);
 
-  // 2. after modes on click, hover, select, and same-document navigate.
+  // 2. after modes on click, hover, select_option, and same-document navigate.
   r = await call('click', { id: ids.bump, after: 'none' });
   check(!r.isError && /element change\(s\) not listed \(after: "none"\)/.test(r.text) && !/^\+ /m.test(r.text), 'click with after: "none" suppresses element changes');
   r = await call('click', { id: ids.bump, after: 'changes' });
@@ -223,8 +224,8 @@ try {
   check(!r.isError && /^Tab t\d+ · /m.test(r.text) && /button "Bump"/.test(r.text), 'click with after: "full" returns full page listing');
   r = await call('hover', { id: ids.bump, after: 'none' });
   check(!r.isError && /The pointer is on /.test(r.text) && !/^Tab t\d+ · /m.test(r.text), 'hover supports after: "none"');
-  r = await call('select', { id: ids.country, values: ['Canada'], after: 'full' });
-  check(!r.isError && /Selected "Canada"/.test(r.text) && /^Tab t\d+ · /m.test(r.text), 'select supports after: "full"');
+  r = await call('select_option', { id: ids.country, values: ['Canada'], after: 'full' });
+  check(!r.isError && /Selected "Canada"/.test(r.text) && /^Tab t\d+ · /m.test(r.text), 'select_option supports after: "full"');
   r = await call('navigate', { url: `${origin}/#section1` });
   check(!r.isError && /URL now .*#section1/.test(r.text) && !/^Tab t\d+ · /m.test(r.text), 'same-document navigate defaults to delta (after: "changes")');
 
