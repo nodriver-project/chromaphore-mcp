@@ -10,7 +10,7 @@ Generated index of `server/src/`, `tools/`, `plugin/`, and `server/test/`.
 | 0 (foundation) | `server/src/cdp.ts` | 114 | A CDP connection over --remote-debugging-pipe: commands go to the browser's file descriptor 3 and answers and events come from its 4, each message one JSON text ended by a NUL b... | — |
 | 0 (foundation) | `server/src/listing.ts` | 266 | Turns Page.captureAgentSnapshot's answer into the text the model reads: one line per element, with the id it acts by, and after an action only what changed. | — |
 | 0 (foundation) | `server/src/paths.ts` | 306 | Where the plugin keeps the browser and its profiles. | — |
-| 1 (runtime) | `server/src/browser.ts` | 753 | One browser process and its tabs. | `./cdp.js`, `./video.js`, `./paths.js` |
+| 1 (runtime) | `server/src/browser.ts` | 757 | One browser process and its tabs. | `./cdp.js`, `./video.js`, `./paths.js` |
 | 1 (runtime) | `server/src/launcher.ts` | 68 | Starts the browser detached, with this process's file descriptors 3 and 4 (the pipe to the server) as its own 3 and 4, prints its pid and exits. | `./paths.js` |
 | 1 (runtime) | `server/src/video.ts` | 901 | Agent video recording over Chromaphore's Browser.*VideoRecording CDP commands. | `./cdp.js` |
 | 2 (capabilities) | `server/src/canvas.ts` | 415 | The text 2D canvases show, from Page.agentCanvasText (browsers newer than release 2.0.0; docs/DESIGN.md, "Canvas text"): read as lines for the listing, compared after an action,... | `./browser.js` |

@@ -37776,6 +37776,10 @@ var BASE_SWITCHES = [
   "--enable-canvas-text-record",
   // A network-error page stays as it is instead of reloading itself unseen.
   "--disable-auto-reload",
+  // The browser's usage count counts this launch under the plugin's own
+  // label, which also keeps it on (docs/DESIGN.md, "Launch switches"). A
+  // browser that predates it ignores it.
+  "--usage-count-launcher=mcp",
   // Tabs the agent is not looking at keep running at full speed.
   "--disable-renderer-backgrounding",
   "--disable-backgrounding-occluded-windows",
