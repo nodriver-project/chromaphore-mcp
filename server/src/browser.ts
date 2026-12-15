@@ -288,10 +288,12 @@ export class Browser {
       // headed shows the real monitor and window, which must agree with each
       // other. Headed also shows the pointer the tools move: the browser draws
       // it on a layer of its own over the page, which the page never sees
-      // (docs/DESIGN.md, "Launch switches").
+      // (docs/DESIGN.md, "Launch switches"). Headed windows open behind the
+      // user's and never take the focus until the user activates one; a
+      // browser that predates the switch ignores it.
       ...(headless
         ? ['--headless=new', '--mute-audio', '--enable-gpu', '--fingerprint-screen=auto', '--fingerprint-screen-position=auto']
-        : ['--show-cdp-cursor']),
+        : ['--show-cdp-cursor', '--start-in-background']),
     ];
     let launched: { conn: Connection; pid: number };
     try {
