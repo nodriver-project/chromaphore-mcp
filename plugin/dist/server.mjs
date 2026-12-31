@@ -36844,9 +36844,9 @@ function resolveVideoPath(asked, cwd = process.cwd()) {
   return path.join(dir, `${stem}.mp4`);
 }
 function clock(ms) {
-  const seconds = Math.floor(Math.max(0, ms) / 1e3);
-  const mins = Math.floor(seconds / 60);
-  const secs = String(seconds % 60).padStart(2, "0");
+  const seconds2 = Math.floor(Math.max(0, ms) / 1e3);
+  const mins = Math.floor(seconds2 / 60);
+  const secs = String(seconds2 % 60).padStart(2, "0");
   return `${mins}:${secs}`;
 }
 function mb(bytes) {
@@ -37790,12 +37790,15 @@ var BASE_SWITCHES = [
   // background tabs off Windows' efficiency mode.
   "--disable-features=Prerender2,UseEcoQoSForBackgroundProcess,AvoidUnnecessaryBeforeUnloadCheckSync"
 ];
+var TabClosed = class extends ToolError {
+};
 var Tab = class {
-  constructor(browser2, id2, targetId, sessionId) {
+  constructor(browser2, id2, targetId, sessionId, address = "") {
     this.browser = browser2;
     this.id = id2;
     this.targetId = targetId;
     this.sessionId = sessionId;
+    this.hadAddress(address);
   }
   browser;
   id;
@@ -37803,10 +37806,12 @@ var Tab = class {
   sessionId;
   pointer = null;
   viewport = null;
-  lastListingId = null;
-  // The options lastListingId was taken with: Page.captureAgentSnapshot's
-  // `since` only returns a delta when offscreenMode and scope match.
-  lastListingOptions = { offscreenMode: "summary", scope: "on" };
+  // The last listing the agent was given (whole, or as what changed): what
+  // the next one is compared with. A light answer prints no elements, so it
+  // leaves this alone and keeps its own capture in `counted`, which the next
+  // light answer counts from.
+  listing = null;
+  counted = null;
   // The letters of the page the tab's last listing showed (Browser.lettersFor).
   letters = "a";
   // When the main frame's latest cross-document load started, while it has
@@ -37816,6 +37821,17 @@ var Tab = class {
   // handled before the answer that told its start (the answer's
   // continuation runs after the pipe's read is dispatched).
   loadEnded = /* @__PURE__ */ new Set();
+  // What has happened to the tab, as the browser tells it: these only grow.
+  // The addresses it has had, the tabs its page opened (by target id, with
+  // the address asked for), the documents it has loaded, the captures made.
+  addresses = [];
+  opened = /* @__PURE__ */ new Map();
+  documents = 0;
+  captures = 0;
+  // How many of the first two the answers so far have told (the first address
+  // is no change). What is beyond that came since, or while the last answer
+  // was being made.
+  told = { addresses: 1, opened: 0 };
   dialog = null;
   notices = [];
   closed = false;
@@ -37824,20 +37840,47 @@ var Tab = class {
   // so actions there read no canvas (actions.ts, canvasAfter).
   canvas = null;
   dialogWaiters = [];
+  closeWaiters = [];
   async send(method, params = {}, timeoutMs) {
-    const r = await this.browser.conn.send(method, params, this.sessionId, timeoutMs);
+    const r = await this.whileOpen(method, this.browser.conn.send(method, params, this.sessionId, timeoutMs));
     const outcome = r?.actionOutcome;
     for (const ev of outcome?.events ?? []) this.noteEvent(ev, outcome.actionId);
     return r;
   }
   takeNotices() {
+    const opened = [...this.opened].slice(this.told.opened);
+    this.told.opened = this.opened.size;
     const n = this.notices;
     this.notices = [];
-    return n;
+    return [...opened.map(([id2, url2]) => `A new tab opened: ${this.browser.tabIdFor(id2)}${url2 ? `, for ${url2}` : ""}.`), ...n];
+  }
+  hadAddress(url2) {
+    const address = url2.replace(/^view-source:/, "");
+    if (address && address !== this.addresses.at(-1)) this.addresses.push(address);
+  }
+  // An answer tells the address its capture gave, when `known` addresses were
+  // known as it was asked for: the last of those, or one that came since. One
+  // not among them is new, and the browser's event for it still on its way;
+  // hadAddress then finds it there. An older answer that comes late takes
+  // nothing back.
+  tellAddress(url2, known) {
+    const at3 = this.addresses.lastIndexOf(url2);
+    if (at3 < known - 1 && this.addresses.length === known) this.hadAddress(url2);
+    this.told.addresses = Math.max(this.told.addresses, this.addresses.lastIndexOf(url2) + 1);
+  }
+  // Told by the new target's opener, by the action's event, or by both, in
+  // either order; only the event knows a tab opened with Ctrl held.
+  openedTab(targetId, url2) {
+    this.opened.set(targetId, url2 || (this.opened.get(targetId) ?? ""));
+  }
+  // The address is another than the last answer told.
+  addressChanged() {
+    return this.addresses.at(-1) !== this.addresses[this.told.addresses - 1];
   }
   // Follows the main frame's cross-document loads in what the browser says an
   // action led to (Input.actionOutcome's event, an action's answer).
   noteEvent(ev, actionId) {
+    if (ev?.kind === "newTab" && ev.targetId) this.openedTab(ev.targetId, ev.url ?? "");
     if (ev?.kind !== "navigation" || ev.mainFrame === false || ev.sameDocument) return;
     if (ev.state === "started") {
       if (actionId === void 0 || !this.loadEnded.has(actionId)) this.navigationStartedAt = Date.now();
@@ -37864,6 +37907,47 @@ var Tab = class {
     const waiters = this.dialogWaiters;
     this.dialogWaiters = [];
     for (const w of waiters) w();
+  }
+  tabClosed() {
+    this.closed = true;
+    const waiters = this.closeWaiters;
+    this.closeWaiters = [];
+    for (const w of waiters) w();
+  }
+  // `work`, a command of this tab, or TabClosed once the tab has gone: the
+  // browser then never answers what was under way, and refuses what comes
+  // after, sometimes before it says that the tab has gone.
+  async whileOpen(method, work) {
+    let gone = () => {
+    };
+    const closed = new Promise((_, reject) => {
+      gone = () => reject(new TabClosed(`Tab ${this.id} closed before ${method} was answered.`));
+      if (this.closed) gone();
+      else this.closeWaiters.push(gone);
+    });
+    closed.catch(() => {
+    });
+    work.catch(() => {
+    });
+    try {
+      return await Promise.race([closed, work]);
+    } catch (e) {
+      if (e instanceof CdpError && /^Session with given id not found/.test(e.message)) {
+        await Promise.race([closed, new Promise((resolve2) => setTimeout(resolve2, 300))]);
+      }
+      throw e;
+    } finally {
+      this.closeWaiters = this.closeWaiters.filter((w) => w !== gone);
+    }
+  }
+  // As untilDialog, and 'closed' when the tab closes meanwhile.
+  async untilStopped(work) {
+    try {
+      return await this.untilDialog(work);
+    } catch (e) {
+      if (e instanceof TabClosed) return "closed";
+      throw e;
+    }
   }
   // Resolves with `work`'s result, or with 'dialog' as soon as a JavaScript
   // dialog opens: the page then answers nothing until it is answered, so a
@@ -38101,7 +38185,7 @@ var Browser = class _Browser {
   }
   async attach(targetId) {
     const { sessionId } = await this.conn.send("Target.attachToTarget", { targetId, flatten: true });
-    const tab = new Tab(this, this.tabIdFor(targetId), targetId, sessionId);
+    const tab = new Tab(this, this.tabIdFor(targetId), targetId, sessionId, this.targets.get(targetId)?.url);
     this.tabs.set(targetId, tab);
     await tab.send("Page.enable");
     return tab;
@@ -38117,6 +38201,9 @@ var Browser = class _Browser {
       case "Target.targetInfoChanged": {
         const info = p.targetInfo;
         this.targets.set(info.targetId, { url: info.url, title: info.title, type: info.type });
+        this.tabs.get(info.targetId)?.hadAddress(info.url);
+        const opener = info.type === "page" && info.openerId ? this.tabs.get(info.openerId) : void 0;
+        if (opener && (e.method === "Target.targetCreated" || opener.opened.has(info.targetId))) opener.openedTab(info.targetId, info.url);
         return;
       }
       case "Target.targetDestroyed": {
@@ -38124,8 +38211,8 @@ var Browser = class _Browser {
         const known = this.targets.get(p.targetId);
         this.targets.delete(p.targetId);
         if (tab2) {
-          tab2.closed = true;
           this.tabs.delete(p.targetId);
+          tab2.tabClosed();
         }
         if (known?.type === "page") this.notices.push(`Tab ${this.tabIdFor(p.targetId)} closed.`);
         if (this.activeTargetId === p.targetId) this.activeTargetId = null;
@@ -38152,6 +38239,9 @@ var Browser = class _Browser {
     const tab = [...this.tabs.values()].find((t) => t.sessionId === e.sessionId);
     if (!tab) return;
     switch (e.method) {
+      case "Page.frameNavigated":
+        if (!p.frame.parentId) tab.documents++;
+        return;
       case "Page.javascriptDialogOpening":
         tab.dialogOpened({ type: p.type, message: p.message, defaultPrompt: p.defaultPrompt });
         return;
@@ -38165,7 +38255,7 @@ var Browser = class _Browser {
         return;
       case "Input.actionOutcome":
         tab.noteEvent(p.event, p.actionId);
-        tab.notices.push(`Later, from an earlier action: ${describeEvent(p.event)}.`);
+        if (!toldAsTab(p.event)) tab.notices.push(`Later, from an earlier action: ${describeEvent(p.event)}.`);
         return;
     }
   }
@@ -38214,7 +38304,7 @@ function noteCountTrouble(reason) {
 function underLock(file2, fn) {
   const lock = `${file2}.lock`;
   fs3.mkdirSync(IDS_DIR, { recursive: true });
-  const until = Date.now() + 2e3;
+  const until2 = Date.now() + 2e3;
   for (; ; ) {
     try {
       fs3.closeSync(fs3.openSync(lock, "wx"));
@@ -38225,7 +38315,7 @@ function underLock(file2, fn) {
         if (Date.now() - fs3.statSync(lock).mtimeMs > 1e4) fs3.rmSync(lock, { force: true });
       } catch {
       }
-      if (Date.now() > until) throw new Error("another server of this session held the count's lock");
+      if (Date.now() > until2) throw new Error("another server of this session held the count's lock");
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
     }
   }
@@ -38243,6 +38333,7 @@ function toLetters(n) {
   for (let k = n + 1; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(97 + (k - 1) % 26) + s;
   return s;
 }
+var toldAsTab = (ev) => ev?.kind === "newTab" && !!ev.targetId;
 function describeEvent(ev) {
   switch (ev.kind) {
     case "navigation": {
@@ -38972,6 +39063,121 @@ function settleLine(report) {
   return `The page had not settled after ${Math.round(s.afterMs)} ms${what ? `: still changing ${what}` : ""}.`;
 }
 
+// src/waits.ts
+var WAIT_DEFAULT_MS = 1e4;
+var WAIT_MAX_MS = 5e4;
+var NOTHING = "Nothing was waited for:";
+function checkWait(w) {
+  for (const k of ["text", "selector", "xpath", "gone", "frame", "url_contains"]) {
+    if (w[k] !== void 0 && !w[k].trim()) throw new ToolError(`${NOTHING} until's ${k} is empty.`);
+  }
+  if (w.selector !== void 0 && w.xpath !== void 0) {
+    throw new ToolError(`${NOTHING} give until a selector or an xpath, not both.`);
+  }
+  const aims = w.selector !== void 0 || w.xpath !== void 0;
+  if (w.state !== void 0 && !aims) throw new ToolError(`${NOTHING} until's state goes with selector or xpath.`);
+  if (w.frame !== void 0 && !aims) throw new ToolError(`${NOTHING} until's frame goes with selector or xpath.`);
+  if (!waitParts(w).length) {
+    throw new ToolError(`${NOTHING} until names no condition. Give text, selector, xpath, gone, appeared, url_changed, url_contains or new_tab.`);
+  }
+}
+function untilOf(w, at3) {
+  const frameId = at3.frameId ?? (w.state === "hidden" ? at3.mainFrameId : void 0);
+  return {
+    ...w.text !== void 0 ? { text: w.text } : {},
+    ...w.selector !== void 0 ? { selector: w.selector } : {},
+    ...w.xpath !== void 0 ? { xpath: w.xpath } : {},
+    ...w.state !== void 0 ? { state: w.state } : {},
+    ...frameId !== void 0 ? { frameId } : {},
+    ...at3.goneNodeId !== void 0 ? { goneAgentNodeId: at3.goneNodeId } : {},
+    ...w.appeared ? { appeared: true } : {},
+    ...w.url_changed ? { urlChanged: true } : {},
+    ...w.url_contains !== void 0 ? { urlContains: w.url_contains } : {},
+    ...w.new_tab ? { newTab: true } : {}
+  };
+}
+var STATE_WORDS = {
+  attached: "to be in the document",
+  box: "to have a box",
+  visible: "to be visible",
+  hidden: "to be hidden or gone"
+};
+function aimWords(w) {
+  const what = w.selector !== void 0 ? `selector ${JSON.stringify(clip(w.selector, 200))}` : `xpath ${JSON.stringify(clip(w.xpath, 200))}`;
+  return w.frame !== void 0 ? `${what} in frame ${w.frame}` : what;
+}
+function waitParts(w) {
+  const parts = [];
+  if (w.text !== void 0) parts.push(`text ${JSON.stringify(clip(w.text, 200))} to show`);
+  if (w.selector !== void 0 || w.xpath !== void 0) parts.push(`${aimWords(w)} ${STATE_WORDS[w.state ?? "visible"]}`);
+  if (w.gone !== void 0) parts.push(`${w.gone} to go`);
+  if (w.appeared) parts.push("something to appear");
+  if (w.url_changed) parts.push("the address to change");
+  if (w.url_contains !== void 0) parts.push(`the address to contain ${JSON.stringify(clip(w.url_contains, 200))}`);
+  if (w.new_tab) parts.push("a new tab");
+  return parts;
+}
+var waitWords = (w) => waitParts(w).join(", or ");
+function findScript(w) {
+  const query = JSON.stringify(w.selector ?? w.xpath);
+  return `(${FIND})(${query}, ${w.xpath !== void 0}, ${w.frame !== void 0 || w.state === "hidden"})`;
+}
+var FIND = `function (query, isXPath, oneDocument) {
+  const docs = [document];
+  let unread = 0;
+  for (let i = 0; !oneDocument && i < docs.length && i < 50; i++) {
+    for (const f of docs[i].querySelectorAll('iframe, frame')) {
+      let d = null;
+      try { d = f.contentDocument; } catch (e) {}
+      if (d) docs.push(d); else unread++;
+    }
+  }
+  let count = 0, first = null;
+  for (const d of docs) {
+    if (isXPath) {
+      const r = d.evaluate(query, d, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null);
+      count += r.snapshotLength;
+      first = first || r.snapshotItem(0);
+    } else {
+      const r = d.querySelectorAll(query);
+      count += r.length;
+      first = first || r[0] || null;
+    }
+  }
+  if (!first) return { count, unread };
+  if (first.nodeType !== 1) {
+    const kind = { 2: 'the attribute ' + first.nodeName, 3: 'the text', 4: 'the text', 8: 'the comment' }[first.nodeType];
+    const value = (first.nodeValue || '').replace(/\\s+/g, ' ').trim();
+    const said = ' "' + (value.length > 60 ? value.slice(0, 59) + '\\u2026' : value) + '"';
+    return { count, unread, what: kind ? kind + said : 'the document itself', why: 'is in the document, but only an element can be more than attached' };
+  }
+  const text = (first.getAttribute('aria-label') || first.textContent || '').replace(/\\s+/g, ' ').trim();
+  const what = first.tagName.toLowerCase() + (first.id ? '#' + first.id : '') +
+    (text ? ' "' + (text.length > 60 ? text.slice(0, 59) + '\\u2026' : text) + '"' : '');
+  const s = first.ownerDocument.defaultView.getComputedStyle(first);
+  const r = first.getBoundingClientRect();
+  let why = 'is visible';
+  if (!first.getClientRects().length) why = 'has no box' + (s.display === 'none' ? ' (display: none)' : ' (something around it is not shown)');
+  else if (!(r.width > 0 && r.height > 0)) why = 'has an empty box (' + Math.round(r.width) + 'x' + Math.round(r.height) + ')';
+  else if (s.visibility !== 'visible') why = 'has visibility: ' + s.visibility;
+  else if (Number(s.opacity) === 0) why = 'has opacity 0';
+  return { count, unread, what, why };
+}`;
+function foundWords(w, f) {
+  const unread = f.unread ? `; ${f.unread} frame(s) of other sites could not be looked into` : "";
+  if (!f.count) return `nothing matches the ${w.selector !== void 0 ? "selector" : "xpath"}${unread}`;
+  const thing = w.xpath !== void 0 ? "node" : "element";
+  const which = f.count === 1 ? `one ${thing} matches` : `${f.count} ${thing}s match; the first`;
+  return `${which}, ${f.what}, ${f.why ?? "is in the document"}${unread}`;
+}
+var seconds = (ms) => `${(ms / 1e3).toFixed(ms < 9950 ? 1 : 0)} s`;
+function metLine(w, ms) {
+  return `Waited ${seconds(ms)} for ${waitWords(w)}: it came${waitParts(w).length > 1 ? " (one of them)" : ""}.`;
+}
+function missedLine(w, ms, instead) {
+  return `Waited ${seconds(ms)} for ${waitWords(w)}: it did not come.${instead.length ? ` Instead: ${instead.join("; ")}.` : ""}`;
+}
+
 // src/actions.ts
 var images = /* @__PURE__ */ new Map();
 var snapshotCounter = 0;
@@ -39015,26 +39221,32 @@ async function settle2(tab, armId) {
   }
 }
 var DEFAULT_LISTING_OPTIONS = { offscreenMode: "summary", scope: "on" };
-async function capture(tab, params) {
-  const full = { format: "jpeg", quality: 80, ...DEFAULT_LISTING_OPTIONS, ...params };
+async function capture(tab, params, picture = true) {
+  const shot = picture ? { format: "jpeg", quality: 80 } : { includeScreenshot: false };
+  const full = { ...shot, ...DEFAULT_LISTING_OPTIONS, ...params };
+  const take = async (p) => {
+    const known = tab.addresses.length;
+    const snap = await onActivePage(() => tab.send("Page.captureAgentSnapshot", p, 3e4));
+    tab.captures++;
+    return { snap, opts: { offscreenMode: p.offscreenMode, scope: p.scope }, known };
+  };
   try {
-    const snap = await onActivePage(() => tab.send("Page.captureAgentSnapshot", full, 3e4));
-    return { snap, opts: { offscreenMode: full.offscreenMode, scope: full.scope } };
+    return await take(full);
   } catch (e) {
     if (!(e instanceof CdpError) || !/changed document during the capture/.test(e.message)) throw e;
     await settle2(tab);
-    const retry = params.since ? { format: "jpeg", quality: 80, ...DEFAULT_LISTING_OPTIONS } : full;
-    const snap = await onActivePage(() => tab.send("Page.captureAgentSnapshot", retry, 3e4));
-    return { snap, opts: { offscreenMode: retry.offscreenMode, scope: retry.scope } };
+    return take(params.since ? { ...shot, ...DEFAULT_LISTING_OPTIONS } : full);
   }
 }
-function remember(tab, snap, opts = DEFAULT_LISTING_OPTIONS) {
+function remember(tab, { snap, opts, known }, printed) {
   tab.letters = tab.browser.lettersFor(tab.targetId, snap.documentId);
-  tab.lastListingId = snap.listingId;
-  tab.lastListingOptions = { ...opts };
+  tab.counted = { id: snap.listingId, options: { ...opts }, capture: tab.captures, document: tab.documents };
+  if (printed) tab.listing = tab.counted;
+  tab.tellAddress(snap.url, known);
   const shown3 = pageOf(tab.letters)?.shown;
   for (const e of snap.elements ?? []) {
-    if (shown3 && e.label && shown3.has(e.label)) shown3.set(e.label, { role: e.role, name: e.name, reads: e.reads });
+    const was = e.label && shown3?.get(e.label);
+    if (was && was.role === e.role && was.name === e.name && (e.name || was.reads === e.reads)) shown3.set(e.label, { role: e.role, name: e.name, reads: e.reads });
   }
   tab.viewport = { width: snap.viewport.width, height: snap.viewport.height };
   return keepImage(snap.screenshot, {
@@ -39045,7 +39257,7 @@ function remember(tab, snap, opts = DEFAULT_LISTING_OPTIONS) {
   });
 }
 function noticesOf(tab) {
-  return [...tab.browser.takeNotices(), ...tab.takeNotices()];
+  return [...tab.takeNotices(), ...tab.browser.takeNotices()];
 }
 function withSnapshotId(text2, id2) {
   return id2 ? `${text2}
@@ -39057,8 +39269,8 @@ function dialogLine(tab) {
   return `A ${d.type} dialog opened: ${JSON.stringify(d.message)}. The page waits until it is answered; call dialog.`;
 }
 async function canvasRead(tab) {
-  const r = await tab.untilDialog(readCanvas(tab).catch(() => null));
-  if (r === "dialog" || !r) return null;
+  const r = await tab.untilStopped(readCanvas(tab).catch(() => null));
+  if (typeof r === "string" || !r) return null;
   return { read: r, lines: linesOf(r) };
 }
 async function editorSays(tab, c) {
@@ -39068,20 +39280,24 @@ async function editorSays(tab, c) {
     if (r2.exceptionDetails) throw new Error(r2.exceptionDetails.text);
     return r2.result?.value ?? null;
   };
-  const r = await tab.untilDialog(editorLines({ read: c.read, lines: c.lines, evaluate: evaluate2 }).catch(() => null));
-  return r === "dialog" || !r ? null : ["", ...r];
+  const r = await tab.untilStopped(editorLines({ read: c.read, lines: c.lines, evaluate: evaluate2 }).catch(() => null));
+  return typeof r === "string" || !r ? null : ["", ...r];
 }
 function keepCanvas(tab, lines, editor) {
   tab.canvas = lines.length || editor ? { letters: tab.letters, lines: lines.map((l) => l.text) } : null;
 }
 async function canvasListing(tab) {
+  return tellCanvas(tab, await canvasNow(tab));
+}
+async function canvasNow(tab) {
+  const c = tab.browser.modern ? await canvasRead(tab) : null;
+  return c && { ...c, editor: await editorSays(tab, c) };
+}
+function tellCanvas(tab, c) {
   tab.canvas = null;
-  if (!tab.browser.modern) return [];
-  const c = await canvasRead(tab);
   if (!c) return [];
-  const editor = await editorSays(tab, c);
-  keepCanvas(tab, c.lines, editor);
-  return [...canvasSection(c.read, c.lines), ...editor ?? []];
+  keepCanvas(tab, c.lines, c.editor);
+  return [...canvasSection(c.read, c.lines), ...c.editor ?? []];
 }
 async function canvasAfter(tab, wholeListing) {
   if (wholeListing) return canvasListing(tab);
@@ -39096,40 +39312,191 @@ async function canvasAfter(tab, wholeListing) {
   keepCanvas(tab, c.lines, editor);
   return [...canvasChange(before.lines, c.lines), ...editor ?? []];
 }
-async function afterAction(tab, said, outcome, after2 = "changes") {
+async function afterAction(tab, said, outcome, after2 = "changes", acted = []) {
   const lines = [...said];
-  for (const ev of outcome?.events ?? []) lines.push(`It led to ${describeEvent(ev)}.`);
+  for (const ev of outcome?.events ?? []) if (!toldAsTab(ev)) lines.push(`It led to ${describeEvent(ev)}.`);
+  return settledAnswer(tab, lines, outcome?.actionId, after2, acted);
+}
+async function settledAnswer(tab, lines, armId, after2, acted = []) {
+  const light = after2 === "none";
+  const base = after2 === "full" ? null : light ? tab.counted : tab.listing;
   const work = (async () => {
-    const report = await settle2(tab, outcome?.actionId);
-    if (after2 === "full") {
-      const captured2 = await capture(tab, {});
-      return { report, snap: captured2.snap, opts: captured2.opts };
-    }
-    const opts = tab.lastListingId ? tab.lastListingOptions : DEFAULT_LISTING_OPTIONS;
-    const nonDefault = opts.offscreenMode !== DEFAULT_LISTING_OPTIONS.offscreenMode || opts.scope !== DEFAULT_LISTING_OPTIONS.scope;
-    let captured = await capture(tab, tab.lastListingId ? { since: tab.lastListingId, ...opts } : {});
-    if (nonDefault && (!captured.snap.delta || captured.snap.baseline === false)) {
-      captured = await capture(tab, {});
-    }
-    return { report, snap: captured.snap, opts: captured.opts };
+    const report = await settle2(tab, armId);
+    const comparable = base?.document === tab.documents && tab.captures - base.capture < 3;
+    return { report, ...await capture(tab, comparable ? { since: base.id, ...base.options } : {}, !light) };
   })();
-  const r = await tab.untilDialog(work);
-  if (r === "dialog") return [...lines, ...noticesOf(tab), dialogLine(tab)].join("\n");
+  const r = await tab.untilStopped(work);
+  if (typeof r === "string") return stoppedAnswer(tab, r, lines);
   const unsettled = settleLine(r.report);
   if (unsettled) lines.push(unsettled);
-  const id2 = remember(tab, r.snap, r.opts);
-  const whole = after2 === "full" || after2 === "changes" && (!r.snap.delta || r.snap.baseline === false);
+  const id2 = remember(tab, r, !light);
+  if (light) lines.push(...newNames(tab, r.snap, acted));
+  const whole = !light && (after2 === "full" || !r.snap.delta || r.snap.baseline === false);
+  if (whole && base?.document === tab.documents) {
+    lines.push('Too many light answers (after: "none") came since the last listing to say only what changed: this is the whole page.');
+  }
   const change = after2 === "full" ? formatListing(r.snap, tab.id, tab.letters, shownOn(tab)) : after2 === "none" ? formatQuietChange(r.snap, tab.letters) : formatChange(r.snap, tab.id, tab.letters, shownOn(tab));
   lines.push(...noticesOf(tab), "", change, ...await canvasAfter(tab, whole));
   return withSnapshotId(lines.join("\n"), id2);
 }
-async function observe(tab, offscreen, scope) {
+function newNames(tab, snap, acted) {
+  const shown3 = pageOf(tab.letters)?.shown;
+  const lines = [];
+  for (const id2 of new Set(acted.map((a) => a?.trim().toLowerCase()))) {
+    const e = id2 && snap.elements?.find((x) => idOf(x.label, tab.letters) === id2);
+    const was = e && shown3?.get(e.label);
+    if (!was || e.name === was.name && !(e.reads && renamedTo(was, e.reads))) continue;
+    lines.push(`${id2} now reads ${JSON.stringify(clip(e.name || headOf(e.reads ?? "")))}.`);
+    shownOn(tab)(e);
+  }
+  return lines;
+}
+function stoppedAnswer(tab, why, lines) {
+  return [...lines, ...noticesOf(tab), ...why === "dialog" ? [dialogLine(tab)] : []].join("\n");
+}
+async function observe(tab, offscreen, scope, signal) {
   assertNoDialog(tab);
-  await settle2(tab);
-  const { snap, opts } = await capture(tab, { offscreenMode: offscreen ?? "summary", scope: scope ?? "on" });
-  const id2 = remember(tab, snap, opts);
-  const listing = formatListing(snap, tab.id, tab.letters, shownOn(tab));
-  return withSnapshotId([...noticesOf(tab), listing, ...await canvasListing(tab)].join("\n"), id2);
+  return listPage(tab, [], { offscreen, scope, settleFirst: true, signal });
+}
+async function listPage(tab, lines, o) {
+  const r = await tab.untilStopped(
+    (async () => {
+      if (o.settleFirst) await settle2(tab);
+      notCancelled(o.signal);
+      return capture(tab, { offscreenMode: o.offscreen ?? "summary", scope: o.scope ?? "on" });
+    })()
+  );
+  const canvas = typeof r === "string" ? null : await canvasNow(tab);
+  notCancelled(o.signal);
+  if (typeof r === "string") return stoppedAnswer(tab, r, lines);
+  const id2 = remember(tab, r, true);
+  const listing = formatListing(r.snap, tab.id, tab.letters, shownOn(tab));
+  return withSnapshotId([...lines, ...lines.length ? [""] : [], ...noticesOf(tab), listing, ...tellCanvas(tab, canvas)].join("\n"), id2);
+}
+async function observeAfter(tab, w, o = {}) {
+  assertNoDialog(tab);
+  checkWait(w);
+  const timeoutMs = Math.min(w.timeout_ms ?? WAIT_DEFAULT_MS, WAIT_MAX_MS);
+  const began = Date.now();
+  const work = (async () => {
+    const frame = w.frame !== void 0 ? await frameOf(tab, w.frame) : void 0;
+    const leaving = w.gone !== void 0 ? await stillThere(tab, w.gone) : void 0;
+    const until2 = untilOf(w, { mainFrameId: tab.targetId, frameId: frame?.id, goneNodeId: leaving?.agentNodeId });
+    notCancelled(o.signal);
+    const report = await waitFor(tab, w, until2, timeoutMs, leaving === null, o.signal);
+    notCancelled(o.signal);
+    const met = report.untilSeen;
+    return { met, report, instead: met === false ? await thereInstead(tab, w, report) : [] };
+  })();
+  const r = await unlessCancelled(tab.untilStopped(work), o.signal);
+  if (typeof r === "string") return { text: stoppedAnswer(tab, r, [`Stopped waiting for ${waitWords(w)}.`]), isError: true };
+  const ms = Date.now() - began;
+  const lines = [
+    r.met === void 0 ? `This browser cannot wait for ${waitWords(w)}: the page was only left to settle. Observe again, or read it with eval_js.` : r.met ? metLine(w, ms) : missedLine(w, ms, r.instead)
+  ];
+  const unsettled = settleLine(r.report);
+  if (unsettled) lines.push(unsettled);
+  const text2 = await unlessCancelled(listPage(tab, lines, o), o.signal);
+  return { text: text2, isError: r.met === false };
+}
+var CANCELLED = "The call was cancelled; nothing was listed.";
+function notCancelled(signal) {
+  if (signal?.aborted) throw new ToolError(CANCELLED);
+}
+function unlessCancelled(work, signal) {
+  if (!signal) return work;
+  work.catch(() => {
+  });
+  return new Promise((resolve2, reject) => {
+    const stop = () => reject(new ToolError(CANCELLED));
+    if (signal.aborted) return stop();
+    signal.addEventListener("abort", stop, { once: true });
+    work.then(resolve2, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+}
+async function waitFor(tab, w, until2, timeoutMs, gone, signal) {
+  const deadline = Date.now() + timeoutMs;
+  const conn = tab.browser.conn;
+  const { sessionId } = await conn.send("Target.attachToTarget", { targetId: tab.targetId, flatten: true });
+  const ask = (method, params = {}, ms = 0) => unlessCancelled(tab.untilDialog(onActivePage(() => tab.whileOpen(method, conn.send(method, params, sessionId, ms + 8e3)))), signal);
+  const once = async () => {
+    const { armId } = await ask("Page.agentSettleArm");
+    const came = gone || w.new_tab && tab.opened.size > tab.told.opened || w.url_changed && tab.addressChanged();
+    if (came) return { ...await ask("Page.agentSettle", { armId }, 6e4), untilSeen: true };
+    const left = Math.max(0, deadline - Date.now());
+    return ask("Page.agentSettle", { armId, until: until2, timeoutMs: left }, left);
+  };
+  try {
+    const r = await once();
+    const blinded = r.untilSeen === false && r.settle?.stillChanging?.some((c) => c.what === "not the current arm");
+    return blinded ? await once() : r;
+  } catch (e) {
+    if (!(e instanceof CdpError)) throw e;
+    if (w.gone !== void 0 && /goneAgentNodeId is not an id/.test(e.message)) return { ...await settle2(tab), untilSeen: true };
+    if (/names nothing to wait for/.test(e.message)) return settle2(tab);
+    if (/until/.test(e.message)) {
+      throw new ToolError(`Nothing was waited for: ${waitWords(w)}: ${e.message}.`);
+    }
+    throw e;
+  } finally {
+    conn.send("Target.detachFromTarget", { sessionId }).catch(() => {
+    });
+  }
+}
+async function thereInstead(tab, w, r) {
+  const out = [];
+  if (w.text !== void 0) out.push("no frame shows that text");
+  if (w.selector !== void 0 || w.xpath !== void 0) out.push(await lookFor(tab, w));
+  if (w.gone !== void 0) {
+    const life = await stillThere(tab, w.gone).catch(() => null);
+    if (life) out.push(`${w.gone} (${described(life)}) is still on the page`);
+  }
+  if (w.appeared) {
+    const n = r.settle?.shownChange;
+    out.push(typeof n === "number" && n < 0 ? `${-n} element(s) fewer show than before` : "no more elements show than before");
+  }
+  if (w.url_changed || w.url_contains !== void 0) out.push(`the address is ${clip(tab.addresses.at(-1), 300) || "not known yet"}`);
+  if (w.new_tab) out.push("no tab was opened since the last answer");
+  return out;
+}
+async function lookFor(tab, w) {
+  const unread = `${w.frame !== void 0 ? `frame ${w.frame}` : "the page"} could not be read`;
+  let frame = { id: tab.targetId, holder: tab.targetId };
+  if (w.frame !== void 0) {
+    try {
+      frame = await frameOf(tab, w.frame);
+    } catch (e) {
+      if (e instanceof ToolError) return `frame ${w.frame} is no longer on the page`;
+      throw e;
+    }
+  }
+  const read = async (send) => {
+    const { executionContextId: contextId } = await send("Page.createIsolatedWorld", { frameId: frame.id, worldName: "chromaphore" });
+    const r = await send("Runtime.evaluate", { expression: findScript(w), contextId, returnByValue: true });
+    return r.exceptionDetails ? null : r.result?.value ?? null;
+  };
+  for (const root of /* @__PURE__ */ new Set([frame.holder, frame.id])) {
+    const found = await withSession(tab, root, read).catch(() => null);
+    if (found) return foundWords(w, found);
+  }
+  return unread;
+}
+async function frameOf(tab, id2) {
+  const life = await stillThere(tab, id2);
+  const at3 = life && await onActivePage(() => tab.send("Page.resolveAgentNode", { agentNodeId: life.agentNodeId }));
+  if (!at3?.found) throw new ToolError(`Nothing was waited for: ${id2} is no longer on the page or not laid out. Call observe for current ids.`);
+  const node2 = await withSession(tab, at3.localRootFrameId, (send) => send("DOM.describeNode", { backendNodeId: at3.backendNodeId }).then((r) => r.node));
+  if (!node2?.frameId) throw new ToolError(`Nothing was waited for: ${id2} is not a frame. Give until's frame the id of an iframe from a listing.`);
+  return { id: node2.frameId, holder: at3.localRootFrameId };
+}
+async function stillThere(tab, id2) {
+  const { page, label } = pageAndLabel(tab, id2);
+  const life = await onActivePage(() => tab.send("Page.agentNodesAlive", { labels: [label] }));
+  if (life.documentId !== page.documentId) return null;
+  const node2 = life.nodes?.[0];
+  if (node2?.state === "gone") return null;
+  if (node2?.agentNodeId === void 0) throw new ToolError(`Nothing was waited for: ${id2} is not an element of this page. Call observe for current ids.`);
+  return node2;
 }
 async function viewCentre(tab) {
   if (!tab.viewport) {
@@ -39151,7 +39518,7 @@ async function withPointer(tab, call) {
     return call(await pointerParams(tab));
   }
 }
-async function resolve(tab, id2) {
+function pageAndLabel(tab, id2) {
   const m = /^([a-z]+)(\d+)$/i.exec(id2.trim());
   if (!m) throw new ToolError(`"${id2}" is not an element id; ids look like a12 and come from the listings.`);
   const page = pageOf(m[1].toLowerCase());
@@ -39164,12 +39531,15 @@ async function resolve(tab, id2) {
       tab.browser.hasTarget(page.targetId) ? `${id2} is an element of tab ${tab.browser.tabIdFor(page.targetId)}, not of the selected tab ${tab.id}: tab_select it first, or use an id from this tab's listing.` : `${id2} is from a tab closed since. Call observe for current ids.`
     );
   }
+  return { page, label: `a${m[2]}` };
+}
+async function resolve(tab, id2) {
+  const { page, label } = pageAndLabel(tab, id2);
   if (tab.navigationPending()) {
     throw new ToolError(
       `${id2} is of a page that is loading a new document: its ids will be gone when it lands. Call observe once it has.`
     );
   }
-  const label = `a${m[2]}`;
   const life = await onActivePage(() => tab.send("Page.agentNodesAlive", { labels: [label], layers: true }));
   if (life.documentId !== page.documentId) {
     throw new ToolError(
@@ -39217,10 +39587,10 @@ function idRefusal(id2, life, shown3, label) {
   if (placement === "unlisted") {
     return `${id2} (${what}) is on the page but no longer listed: hidden, or no longer something to act on. Call observe.`;
   }
-  if (seen && life.reads && !stillReads(seen, life.reads)) {
-    const was = seen.reads ? described({ role: seen.role, name: headOf(seen.reads) }) : what;
-    shown3.set(label, { role: life.role, name: headOf(life.reads), reads: life.reads });
-    return `${id2} was ${was} when you saw it; it now reads "${headOf(life.reads)}". Call observe if the page has moved on, or act on what it is now.`;
+  const renamed = seen && life.reads ? renamedTo(seen, life.reads) : null;
+  if (renamed !== null) {
+    shown3.set(label, { role: life.role, name: renamed, reads: life.reads });
+    return `${id2} was ${what} when you saw it; it now reads "${clip(renamed, 60)}". The same call with this id now acts on it as it is; if the page has moved on, call observe instead.`;
   }
   return null;
 }
@@ -39242,11 +39612,34 @@ function headOf(reads) {
   return head.length > 60 ? head.slice(0, 59) + "\u2026" : head;
 }
 var squash = (s) => (s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
-function stillReads(seen, now) {
-  if (!seen.reads) return readsAsNamed(seen, now);
-  const was = squash(headOf(seen.reads));
-  const is = squash(headOf(now));
-  return !was || !is || was === is || is.startsWith(was + " ") || was.startsWith(is + " ");
+function partsOf(reads) {
+  const nl = reads.indexOf("\n");
+  const label = (nl >= 0 ? reads.slice(0, nl) : reads).trim();
+  return { parts: label ? label.split("; ") : [], text: nl >= 0 ? reads.slice(nl + 1).trim() : "" };
+}
+var uncounted = (s) => squash(s).replace(/ ?[([]\d[\d.,]*\+?[)\]]$/, "");
+var sameWords = (a, b) => uncounted(a) === uncounted(b);
+function renamedTo(seen, reads) {
+  const now = partsOf(reads);
+  if (!now.parts.length && !now.text) return null;
+  if (!seen.reads) return readsAsNamed(seen, reads) ? null : headOf(reads);
+  const was = partsOf(seen.reads);
+  const label = now.parts.join("; ");
+  const labelStays = sameWords(was.parts.join("; "), label);
+  const name = seen.name ?? "";
+  const inText = !!name && sameWords(was.text, name);
+  if (inText && sameWords(now.text, name)) return null;
+  for (let i = 0; name && i < was.parts.length; i++) {
+    for (let j = i + 1; j <= was.parts.length; j++) {
+      const joint = [" ", "; "].find((s) => sameWords(was.parts.slice(i, j).join(s), name));
+      if (joint === void 0) continue;
+      const there = now.parts.slice(i, j).join(joint);
+      return sameWords(there, name) ? null : there || headOf(reads);
+    }
+  }
+  if (inText) return now.text || (labelStays ? null : label);
+  const stays = label && labelStays || was.text && sameWords(was.text, now.text);
+  return stays ? null : headOf(reads);
 }
 function readsAsNamed(seen, now) {
   let name = squash(seen.name);
@@ -39304,11 +39697,20 @@ async function moveTo(tab, t, end, modifiers = 0) {
       3e4
     )
   );
-  let r = await once();
+  let r = await (end ? orClosed(once()) : once());
   if (r.outcome === "covered") r = await once();
   if (r.x !== void 0) tab.pointer = { x: r.x, y: r.y };
   return r;
 }
+async function orClosed(call) {
+  try {
+    return await call;
+  } catch (e) {
+    if (e instanceof TabClosed) return { outcome: "clicked", unconfirmed: true };
+    throw e;
+  }
+}
+var closedBy = (r) => r.unconfirmed ? " (the tab closed before the browser confirmed it)" : "";
 function refusal(verb, t, r) {
   const why = MOVE_REFUSALS[r.outcome] ?? r.outcome;
   const hit = r.hit ? ` (${r.hit}${r.hitKind ? `, ${r.hitKind}` : ""})` : "";
@@ -39325,10 +39727,8 @@ async function checkPoint(tab, p) {
   }
 }
 async function moveToPoint(tab, p, end, modifiers = 0) {
-  const r = await withPointer(
-    tab,
-    (pp) => tab.send("Input.moveTo", { x: p.x, y: p.y, ...pp, ...end ? { end } : {}, modifiers }, 3e4)
-  );
+  const move = withPointer(tab, (pp) => tab.send("Input.moveTo", { x: p.x, y: p.y, ...pp, ...end ? { end } : {}, modifiers }, 3e4));
+  const r = await (end ? orClosed(move) : move);
   if (r.x !== void 0) tab.pointer = { x: r.x, y: r.y };
   return r;
 }
@@ -39550,8 +39950,8 @@ async function click(tab, id2, opts = {}) {
   const end = { action: "click", button: opts.button ?? "left", clickCount: opts.count ?? 1 };
   const r = await moveTo(tab, t, end, modifierBits(opts.modifiers));
   if (r.outcome !== "clicked") return refusal("click", t, r);
-  const landed = r.hit ? ` (the press landed on ${r.hit})` : "";
-  return afterAction(tab, [`Clicked ${id2}${landed}.`], r.actionOutcome, opts.after);
+  const landed = r.hit ? ` (the press landed on ${r.hit})` : closedBy(r);
+  return afterAction(tab, [`Clicked ${id2}${landed}.`], r.actionOutcome, opts.after, [id2]);
 }
 async function clickAt(tab, p, opts = {}) {
   assertNoDialog(tab);
@@ -39560,7 +39960,7 @@ async function clickAt(tab, p, opts = {}) {
   const r = await moveToPoint(tab, p, end, modifierBits(opts.modifiers));
   if (r.outcome !== "clicked") return pointRefusal("click at", p, r);
   const times = (opts.count ?? 1) > 1 ? ` ${opts.count} times` : "";
-  return afterAction(tab, [`Clicked at ${at2(p)}${times}.`], r.actionOutcome, opts.after);
+  return afterAction(tab, [`Clicked at ${at2(p)}${times}${closedBy(r)}.`], r.actionOutcome, opts.after);
 }
 async function hover(tab, id2, opts = {}) {
   assertNoDialog(tab);
@@ -39569,7 +39969,7 @@ async function hover(tab, id2, opts = {}) {
   if (hidden) return `Not hovered. ${hidden}`;
   const r = await moveTo(tab, t);
   if (r.outcome !== "arrived") return refusal("hover over", t, r);
-  return afterAction(tab, [`The pointer is on ${id2}.`], r.actionOutcome, opts.after);
+  return afterAction(tab, [`The pointer is on ${id2}.`], r.actionOutcome, opts.after, [id2]);
 }
 async function hoverAt(tab, p, opts = {}) {
   assertNoDialog(tab);
@@ -39605,7 +40005,7 @@ async function clickText(tab, place2, opts = {}) {
   const r = await moveToPoint(tab, p, end, modifierBits(opts.modifiers));
   if (r.outcome !== "clicked") return pointRefusal(`click ${words2} at`, p, r);
   const times = (opts.count ?? 1) > 1 ? ` ${opts.count} times` : "";
-  return afterAction(tab, [`Clicked ${words2} at ${at2(p)}${times}.`, ...caution2 ? [caution2] : []], r.actionOutcome, opts.after);
+  return afterAction(tab, [`Clicked ${words2} at ${at2(p)}${times}${closedBy(r)}.`, ...caution2 ? [caution2] : []], r.actionOutcome, opts.after);
 }
 async function hoverText(tab, place2, opts = {}) {
   assertNoDialog(tab);
@@ -39817,6 +40217,7 @@ async function type(tab, opts) {
     const r = await tab.send("Input.dispatchKeyChord", { modifiers, key, speedMultiplier: pace });
     outcome = r.actionOutcome ?? outcome;
   };
+  const submit = async () => said.push(`Pressed Enter${closedBy(await orClosed(chord("Enter")) ?? {})}.`);
   if (opts.clear) {
     await chord("a", CTRL);
     if (!opts.text && !opts.keys && !signal?.aborted) await chord("Delete");
@@ -39832,15 +40233,14 @@ async function type(tab, opts) {
     said.push(...m.said);
     if (signal?.aborted) return [...said, "Stopped on request after the keys; nothing after them was sent."].join("\n");
     if (opts.submit && !m.stopped) {
-      await chord("Enter");
-      said.push("Pressed Enter.");
+      await submit();
     }
     if (opts.notBefore !== void 0 || opts.keyLog !== void 0) {
       said.push(keyTimesLine(opts.notBefore, m.r) ?? timesLine(opts.notBefore, began, Date.now()));
     }
     if (logged) said.push(logged);
-    if (m.stopped) return keepAccount(said, () => afterAction(tab, said, outcome, opts.after));
-    return afterAction(tab, said, outcome, opts.after);
+    if (m.stopped) return keepAccount(said, () => afterAction(tab, said, outcome, opts.after, [opts.id]));
+    return afterAction(tab, said, outcome, opts.after, [opts.id]);
   }
   const seed = opts.seed ?? randomInt(0, 2 ** 47);
   const keystrokes = async (text2, typos, part, readBack) => {
@@ -39890,12 +40290,11 @@ async function type(tab, opts) {
   }
   if (signal?.aborted) return "Stopped on request after the keys under way; nothing after them was sent.";
   if (opts.submit && !failed) {
-    await chord("Enter");
-    said.push("Pressed Enter.");
+    await submit();
   }
   if (opts.notBefore !== void 0) said.push(timesLine(opts.notBefore, began, Date.now()));
-  if (failed) return keepAccount(said, () => afterAction(tab, said, outcome, opts.after));
-  return afterAction(tab, said, outcome, opts.after);
+  if (failed) return keepAccount(said, () => afterAction(tab, said, outcome, opts.after, [opts.id]));
+  return afterAction(tab, said, outcome, opts.after, [opts.id]);
 }
 async function cancellable(tab, signal, call) {
   if (!signal) return call;
@@ -40228,12 +40627,14 @@ async function press(tab, keys, times = 1, opts = {}) {
   const began = Date.now();
   let outcome;
   let done = 0;
+  let last = {};
   for (; done < times; done++) {
     if (opts.signal?.aborted) return `Stopped on request after ${done} of ${times} press(es).`;
-    const r = await tab.send("Input.dispatchKeyChord", { modifiers, key });
-    outcome = r.actionOutcome ?? outcome;
+    last = await orClosed(tab.send("Input.dispatchKeyChord", { modifiers, key }));
+    outcome = last.actionOutcome ?? outcome;
+    if (last.unconfirmed) times = done + 1;
   }
-  const said = [`Pressed ${keys}${times > 1 ? ` ${times} times` : ""}.`];
+  const said = [`Pressed ${keys}${times > 1 ? ` ${times} times` : ""}${closedBy(last)}.`];
   if (opts.notBefore !== void 0) said.push(timesLine(opts.notBefore, began, Date.now()));
   return afterAction(tab, said, outcome, opts.after);
 }
@@ -40263,7 +40664,7 @@ async function scroll(tab, opts) {
   };
   const said = [SAID[r.outcome] ?? `Not scrolled: ${r.outcome}${r.hit ? ` (${r.hit})` : ""}${r.reason ? `, ${r.reason}` : ""}.`];
   if (r.movedOver) said.push(`The hand moved over ${r.movedOver} to find something that scrolls.`);
-  return afterAction(tab, said, r.actionOutcome, opts.after);
+  return afterAction(tab, said, r.actionOutcome, opts.after, [opts.id]);
 }
 function withScheme(url2) {
   return /^[a-z][a-z0-9+.-]*:/i.test(url2) ? url2 : `https://${url2}`;
@@ -40276,8 +40677,8 @@ async function navigate(tab, opts) {
   try {
     if (opts.url) {
       const url2 = withScheme(opts.url);
-      const r2 = await onActivePage(() => tab.send("Page.navigate", { url: url2 }));
-      if (r2.errorText) return `Could not load ${url2}: ${r2.errorText}.`;
+      const r = await onActivePage(() => tab.send("Page.navigate", { url: url2 }));
+      if (r.errorText) return `Could not load ${url2}: ${r.errorText}.`;
       said = `Went to ${url2}.`;
     } else if (opts.action === "reload") {
       await onActivePage(() => tab.send("Page.reload"));
@@ -40287,48 +40688,23 @@ async function navigate(tab, opts) {
       const back = opts.action === "back";
       const entry = h.entries[h.currentIndex + (back ? -1 : 1)];
       if (!entry) return `There is no page to go ${back ? "back" : "forward"} to.`;
-      const r2 = await onActivePage(
+      const r = await onActivePage(
         () => tab.send("Page.agentNavigateToHistoryEntry", { entryId: entry.id, timeoutMs: 15e3 }, 3e4)
       );
-      if (r2.outcome !== "committed") return `Going ${back ? "back" : "forward"} ${r2.outcome} (${r2.url}).`;
-      said = `Went ${back ? "back" : "forward"} to ${r2.url}.`;
+      if (r.outcome !== "committed") return `Going ${back ? "back" : "forward"} ${r.outcome} (${r.url}).`;
+      said = `Went ${back ? "back" : "forward"} to ${r.url}.`;
     }
   } finally {
     tab.navigationReplaced();
   }
-  const mode = opts.after ?? "changes";
-  const lines = [said];
-  const r = await tab.untilDialog(
-    (async () => {
-      const report = await settle2(tab, armId);
-      if (mode === "full") {
-        const { snap, opts: capOpts2 } = await capture(tab, {});
-        return { report, snap, opts: capOpts2 };
-      }
-      const capOpts = tab.lastListingId ? { since: tab.lastListingId, ...tab.lastListingOptions } : {};
-      let captured = await capture(tab, capOpts);
-      const nonDefault = tab.lastListingId !== null && (tab.lastListingOptions.offscreenMode !== DEFAULT_LISTING_OPTIONS.offscreenMode || tab.lastListingOptions.scope !== DEFAULT_LISTING_OPTIONS.scope);
-      if (nonDefault && (!captured.snap.delta || captured.snap.baseline === false)) {
-        captured = await capture(tab, {});
-      }
-      return { report, snap: captured.snap, opts: captured.opts };
-    })()
-  );
-  if (r === "dialog") return [...lines, ...noticesOf(tab), dialogLine(tab)].join("\n");
-  const unsettled = settleLine(r.report);
-  if (unsettled) lines.push(unsettled);
-  const id2 = remember(tab, r.snap, r.opts);
-  const whole = mode === "full" || mode === "changes" && (!r.snap.delta || r.snap.baseline === false);
-  const body = mode === "full" ? formatListing(r.snap, tab.id, tab.letters, shownOn(tab)) : mode === "none" ? formatQuietChange(r.snap, tab.letters) : formatChange(r.snap, tab.id, tab.letters, shownOn(tab));
-  lines.push(...noticesOf(tab), "", body, ...await canvasAfter(tab, whole));
-  return withSnapshotId(lines.join("\n"), id2);
+  return settledAnswer(tab, [said], armId, opts.after ?? "changes");
 }
 async function answerDialog(tab, accept, text2, after2) {
   if (!tab.dialog) return "No dialog is open.";
   const d = tab.dialog;
-  await tab.send("Page.handleJavaScriptDialog", { accept, ...text2 !== void 0 ? { promptText: text2 } : {} });
+  const r = await orClosed(tab.send("Page.handleJavaScriptDialog", { accept, ...text2 !== void 0 ? { promptText: text2 } : {} }));
   tab.dialog = null;
-  return afterAction(tab, [`${accept ? "Accepted" : "Dismissed"} the ${d.type} dialog ${JSON.stringify(d.message)}.`], void 0, after2);
+  return afterAction(tab, [`${accept ? "Accepted" : "Dismissed"} the ${d.type} dialog ${JSON.stringify(d.message)}${closedBy(r)}.`], void 0, after2);
 }
 async function screenshot(tab, file2, fullPage = false) {
   assertNoDialog(tab);
@@ -40381,24 +40757,24 @@ async function select(tab, id2, values, after2) {
   }
   const picked = r.selected.map((o) => JSON.stringify(o.text)).join(", ") || "nothing";
   const said = r.outcome === "already" ? `${id2} already showed ${picked}.` : `Selected ${picked} in ${id2} (by ${r.way}).`;
-  return afterAction(tab, [said], r.actionOutcome, after2);
+  return afterAction(tab, [said], r.actionOutcome, after2, [id2]);
 }
 async function fillDate(tab, id2, value, after2) {
   const { r, refused } = await handCommand(tab, id2, "Input.fillDateTime", { value }, ["filled", "already"]);
   if (refused) return refused;
-  return afterAction(tab, [r.outcome === "already" ? `${id2} already held ${value}.` : `Filled ${id2} with ${value}.`], r.actionOutcome, after2);
+  return afterAction(tab, [r.outcome === "already" ? `${id2} already held ${value}.` : `Filled ${id2} with ${value}.`], r.actionOutcome, after2, [id2]);
 }
 async function pickColor(tab, id2, value, after2) {
   const { r, refused } = await handCommand(tab, id2, "Input.pickColor", { value }, ["picked", "already"]);
   if (refused) return refused;
-  return afterAction(tab, [r.outcome === "already" ? `${id2} already held ${value}.` : `Picked ${value} in ${id2}.`], r.actionOutcome, after2);
+  return afterAction(tab, [r.outcome === "already" ? `${id2} already held ${value}.` : `Picked ${value} in ${id2}.`], r.actionOutcome, after2, [id2]);
 }
 async function upload(tab, id2, files, after2) {
   const absolute = files.map((f) => path4.resolve(f));
   const { r, refused } = await handCommand(tab, id2, "Input.chooseFiles", { files: absolute }, ["chosen"], 13e4);
   if (refused) return refused + (r?.opener ? ` Try the element that opens it: ${r.opener}.` : "");
   const field = r.field ? ` (${r.field}${r.accept ? `, accepts ${r.accept}` : ""})` : "";
-  return afterAction(tab, [`Chose ${absolute.length} file(s) for ${id2}${field}.`], r.actionOutcome, after2);
+  return afterAction(tab, [`Chose ${absolute.length} file(s) for ${id2}${field}.`], r.actionOutcome, after2, [id2]);
 }
 function dragFailed(r) {
   return `Not dragged: ${r.outcome}${r.reason ? `, ${r.reason}` : ""}${r.putBack ? " (let go where it was grabbed)" : ""}.`;
@@ -40485,7 +40861,7 @@ ${released}` : dragFailed(r);
     said.push(`Its place in its list: ${r.grabIndexBefore} \u2192 ${r.grabIndexAfter} of ${r.siblingCount}.`);
   }
   if (r.valueBefore !== void 0) said.push(`Its value: ${r.valueBefore} \u2192 ${r.valueAfter}.`);
-  return afterAction(tab, said, r.actionOutcome, opts.after);
+  return afterAction(tab, said, r.actionOutcome, opts.after, [opts.from]);
 }
 async function paste(tab, text2, id2, opts = {}) {
   assertNoDialog(tab);
@@ -40507,7 +40883,7 @@ async function paste(tab, text2, id2, opts = {}) {
   const landed = r.fieldAfter?.contains !== false ? "" : r.fieldAfter?.length === 0 ? " The field is empty afterwards: the paste did not land, or the page keeps its text elsewhere (as Google Docs does)." : " The field does not hold the text afterwards.";
   const said = [`Pasted ${text2.length} character(s)${id2 ? ` into ${id2}` : ""}${where}.${landed}`];
   if (opts.notBefore !== void 0) said.push(timesLine(opts.notBefore, began, Date.now()));
-  return afterAction(tab, said, r.actionOutcome, opts.after);
+  return afterAction(tab, said, r.actionOutcome, opts.after, [id2]);
 }
 
 // src/browser_tools.ts
@@ -41948,7 +42324,7 @@ async function fillForm(tab, opts) {
     throw new ToolError(said.join("\n"));
   }
   const outcome = lastActionOutcome ? { actionId: lastActionOutcome.actionId } : void 0;
-  return afterAction(tab, said, outcome, opts.after);
+  return afterAction(tab, said, outcome, opts.after, targets.filter((t) => t.filled).map((t) => t.field.id));
 }
 
 // src/install.ts
@@ -42080,15 +42456,15 @@ async function install(progress, signal) {
 }
 
 // src/server.ts
-var VERSION = "0.6.0";
+var VERSION = "0.7.0";
 var REPLAY = /^(true|1)$/i.test((process.env.CHROMAPHORE_REPLAY_OPTIONS ?? "").trim());
 var SETTING = `the plugin's "Replay options" setting (replay_options)`;
 var REPLAY_GUIDE = `The replay options are on, for input whose time or text a pipeline of your own planned. not_before (type, press, paste) holds the first key or paste until a time at most 15 minutes ahead: place the caret first (the click into id happens at once; click a point in an earlier call), so only the keys wait. Everything that can be refused (the time, the burst's steps and text check, the expect_focus id) is refused before the wait; the focus itself is checked after the wait, right before the first key, and cancelling during the wait sends nothing. seed on type: the same seed, text and speed repeat the rhythm of the typed strings and the gaps between a burst's steps, but not the timing of key presses and Backspaces, which the browser draws afresh each call; on a build newer than release 2.0.0 a burst is one schedule, and the seed fixes all of it. type with both keys and text checks, before any key, that the burst leaves exactly text: a plain Enter, Tab or Space press counts as its character and a plain Backspace as one bs; a burst with presses the check cannot follow (arrows, Delete, Ctrl+A, Ctrl+V, Ctrl+Z) or with Backspaces reaching before its start is refused, so leave text out to play it unchecked. On a build newer than release 2.0.0 type also takes dry_run, which plans the text or burst and sends nothing (not with id, clear, submit, not_before or expect_focus), answering its length from first key to last and the seed that gives that schedule, and key_log, a file each call appends one JSON line of its key events to; with not_before or key_log the answer times the first key down and the last key up, and every type answer says the seed used.`;
 var INSTRUCTIONS = `Tools for driving the Chromaphore browser, a Chromium build whose input is timed like a person's and whose fingerprint is set per launch. Use them to test or debug a site, reproduce a bug with real input, or read pages through a real browser.
 
-Loop: browser_open, then navigate. Every action (click, type, fill_form, press, scroll, hover, navigate) waits for the page to settle and answers with what changed (after: "changes" by default; pass after: "none" to suppress the element listing or after: "full" for the whole page listing), so you rarely need observe after one. Call observe for a full listing of the page; call view only when the text is not enough (it costs about 1,500 tokens).
+Loop: browser_open, then navigate. Every action (click, type, fill_form, press, scroll, hover, navigate) waits for the page to settle and answers with what changed (after: "changes" by default; pass after: "none" for a light answer without the element lines and without a picture, or after: "full" for the whole page listing), so you rarely need observe after one. Call observe for a full listing of the page, with until to wait first for something slow (a text, an element, an address, a new tab); call view only when the text is not enough (it costs about 1,500 tokens).
 
-Elements are named by ids like a12 from the listings. Each page gets its own letters (a12 on one page, b12 on the next after a navigation, a reload or in another tab); a page restored by going back keeps its letters. An id stays valid while its element is on its page, across scrolls and later listings; one from a page the tab has left, or a gone element, is refused with the reason, never used on another element. Clicks move a real pointer along a curved path and scroll the element into view first; typing is human-paced, so long texts take seconds.
+Elements are named by ids like a12 from the listings. Each page gets its own letters (a12 on one page, b12 on the next after a navigation, a reload or in another tab); a page restored by going back keeps its letters. An id stays valid while its element is on its page, across scrolls and later listings; one from a page the tab has left, or a gone element, is refused with the reason, never used on another element. An element whose name has changed since you saw it is refused once, with its new name: if it is still the one you mean, send the same call again. Clicks move a real pointer along a curved path and scroll the element into view first; typing is human-paced, so long texts take seconds.
 
 A JavaScript dialog blocks the page until answered with dialog. The listing marks elements outside the view and covered elements; act on covered ones only after closing what covers them.
 
@@ -42140,8 +42516,21 @@ var id = external_exports.string().describe("An element id from a listing, such 
 var px = (what) => external_exports.number().describe(`${what}, in CSS pixels of the view; with snapshot_id, in pixels of that snapshot's image.`);
 var snapshotId = external_exports.string().optional().describe("The snapshot whose image the point was read off (s3): the point is then in that image's pixels, which view's note gives when they are not the view's CSS pixels. It must be of this tab's current page.");
 var after = external_exports.enum(["none", "changes", "full"]).optional().describe(
-  "What listing to return after the action settles: changes (default: what changed since the last listing), none (suppress the element listing; layers opened/closed, focus, announcements and canvas/editor lines stay), or full (the whole page listing, as observe gives it)."
+  "What listing to return after the action settles: changes (default: what changed since the last listing), none (a light answer, the quickest: element changes are counted, not listed, except a new name of the element acted on, and no picture is taken, so there is no snapshot_id; layers opened/closed, focus, address, announcements and canvas/editor lines stay), or full (the whole page listing, as observe gives it)."
 );
+var until = external_exports.object({
+  text: external_exports.string().optional().describe("Text the page shows, in any frame (case and spacing do not count), or the label, title or placeholder of a control."),
+  selector: external_exports.string().optional().describe("A CSS selector; its first match must be as state says."),
+  xpath: external_exports.string().optional().describe("An XPath expression that selects nodes, instead of selector. The page works it out again every 100 to 300 ms on its own thread: keep it narrow."),
+  state: external_exports.enum(["attached", "box", "visible", "hidden"]).optional().describe("For selector or xpath: visible (default), attached (in the document, shown or not), box (has a size), or hidden (not visible, or no match; looked for in the page's own document, or in frame)."),
+  frame: external_exports.string().optional().describe("For selector or xpath: an iframe's id from a listing (a7); only its document is looked in. Without it, every frame."),
+  gone: external_exports.string().optional().describe("An element id from a listing: until it has left the page or is no longer shown."),
+  appeared: external_exports.boolean().optional().describe("Until more elements show than at this call."),
+  url_changed: external_exports.boolean().optional().describe("Until the address differs from the one you were told last (a change since then counts, before this call too)."),
+  url_contains: external_exports.string().optional().describe("Until the address contains this."),
+  new_tab: external_exports.boolean().optional().describe("Until the page opens a tab no answer has told you of (one opened before this call counts too)."),
+  timeout_ms: external_exports.number().int().min(0).max(WAIT_MAX_MS).optional().describe(`How long to wait (default ${WAIT_DEFAULT_MS}, at most ${WAIT_MAX_MS}).`)
+}).strict().optional().describe("Wait for this first, then let the page settle and list it. With several conditions, any one ends the wait.");
 var notBefore = external_exports.union([external_exports.string(), external_exports.number()]).optional().describe("Wait until this time before the first key or paste: ISO 8601 with its zone (2026-11-16T21:50:00.000Z) or epoch ms; at most 15 minutes ahead. Clicking into id happens at once. The answer then says when the input ran.");
 var expectFocus = id.optional().describe(`Send nothing unless this element has the keyboard focus right before the first key (in Google Docs, the "Document content" textbox)${REPLAY ? ", checked after any not_before wait" : ""}; a refusal names what has the focus. On a Chromaphore newer than release 2.0.0, type also stops when the focus leaves it midway and says what went out; older builds check once and cannot read a frame of another site or origin.`);
 var replayOnly = (shape) => REPLAY ? shape : {};
@@ -42317,14 +42706,20 @@ server.registerTool(
   "observe",
   {
     title: "List the page",
-    description: "Waits for the page to settle and lists it: one line per element with its id (a12), role, name, value, states and where it is; what is open on top (a dialog, a menu); and live-region announcements. Elements in view that can be acted on carry the [color] of their outline on the screenshot view shows.",
+    description: "Waits for the page to settle and lists it: one line per element with its id (a12), role, name, value, states and where it is; what is open on top (a dialog, a menu); and live-region announcements. With until it first waits, inside the browser, for what you name; a wait that runs out is an error that says what was there instead, with the listing under it. Elements in view that can be acted on carry the [color] of their outline on the screenshot view shows.",
     inputSchema: {
       offscreen: external_exports.enum(["none", "summary", "full"]).optional().describe("Elements outside the view: none, summary (default: what can be acted on or is named), or full."),
-      scope: external_exports.enum(["all"]).optional().describe("all: also list elements behind what is open on top, which a click cannot reach.")
+      scope: external_exports.enum(["all"]).optional().describe("all: also list elements behind what is open on top, which a click cannot reach."),
+      until
     },
     annotations: { readOnlyHint: true }
   },
-  (args) => guard(async () => observe(await current().tab(), args.offscreen, args.scope))
+  (args, extra) => guard(async () => {
+    const tab = await current().tab();
+    if (!args.until) return observe(tab, args.offscreen, args.scope, extra.signal);
+    const r = await observeAfter(tab, args.until, { offscreen: args.offscreen, scope: args.scope, signal: extra.signal });
+    return text(r.text, r.isError);
+  })
 );
 server.registerTool(
   "view",

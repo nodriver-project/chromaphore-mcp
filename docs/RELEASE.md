@@ -27,6 +27,7 @@ Every push and pull request runs on Node 22:
 3. `node tools/check_conventions.mjs --check-bundle` (verifies layers, version agreement, LF line endings, headers, tool docs, `docs/PARITY.md` consistency, `docs/MAP.md` freshness, doc references, rule marks, and that `plugin/dist/server.mjs` and `plugin/dist/launcher.mjs` match `server/src/` byte-for-byte)
 4. All browserless unit suites:
    - `node server/test/ids_unit.mjs`
+   - `node server/test/light_unit.mjs`
    - `node server/test/bursts_unit.mjs`
    - `node server/test/canvas_unit.mjs`
    - `node server/test/form_unit.mjs`
@@ -73,6 +74,7 @@ If `docs/MAP.md` changed (new or renamed source/test files or updated module hea
 From `server/`:
 ```
 node test/ids_unit.mjs
+node test/light_unit.mjs
 node test/bursts_unit.mjs
 node test/canvas_unit.mjs
 node test/form_unit.mjs
@@ -94,6 +96,8 @@ Set `CHROMAPHORE_TEST_BROWSER` (or pass `<chrome.exe>` where accepted) to the ta
 | `node test/points_and_bursts.mjs <chrome.exe>` | Coordinate clicks/drags, scripted bursts, `expect_focus` (replay options off) |
 | `node test/focus_cancel_fetch.mjs <chrome.exe>` | Shadow-DOM/iframe focus checks, cancelled bursts, `fetch` `save_to`, refused drags |
 | `node test/id_checks.mjs <chrome.exe>` | Stale/covered/off-screen id refusals |
+| `node test/light_answer.mjs` | `after: "none"`: the facts of each kind of action without a picture, and ids after it |
+| `node test/waits.mjs` | `observe` with `until`: every condition met, and run out with what was there instead |
 | `node test/second_document.mjs` | Multi-document page-letter id scoping (`a12`, `b12`, ...) |
 | `node test/view_scale.mjs <chrome.exe>` | Scaled screenshot coordinates and `snapshot_id` validation |
 | `node test/canvas_text.mjs` | `Page.agentCanvasText`, canvas listing, text aiming, `untrackedBitmap` |

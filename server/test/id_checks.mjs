@@ -86,6 +86,14 @@ check(r.isError && /was button "Save" when you saw it; it now reads "Delete acco
 r = await call('click', { id: save });
 check(!r.isError && (await js("document.getElementById('out').textContent")).text.includes('pressed Delete account'), 'the retry acts on it');
 
+// A tooltip with an access key that a script rewrites (as Wikipedia's search
+// box has), beside an unchanged name, is no other element.
+await js("document.getElementById('q').title = 'Search [f]'");
+await call('observe');
+await js("document.getElementById('q').title = 'Search [alt-f]'");
+r = await call('type', { id: search, text: 'x', exact: true });
+check(!r.isError && /^Typed 1 character/.test(r.text), 'a field whose tooltip changed is typed into');
+
 // Behind a layer a listing since has shown open on top.
 await js("document.getElementById('dlg').showModal()");
 await call('observe');

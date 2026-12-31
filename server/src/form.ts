@@ -1635,5 +1635,5 @@ export async function fillForm(tab: Tab, opts: FillFormOptions): Promise<string>
   }
 
   const outcome = lastActionOutcome ? { actionId: lastActionOutcome.actionId } : undefined;
-  return afterAction(tab, said, outcome, opts.after);
+  return afterAction(tab, said, outcome, opts.after, targets.filter((t) => t.filled).map((t) => t.field.id));
 }

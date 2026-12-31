@@ -10,7 +10,7 @@ The TypeScript modules under `server/src/` sit in six layers (0 at the bottom, 5
 |---|---|---|
 | 0 | foundation | `cdp.ts`, `paths.ts`, `listing.ts` |
 | 1 | runtime | `launcher.ts`, `video.ts`, `browser.ts` |
-| 2 | capabilities | `install.ts`, `canvas.ts` |
+| 2 | capabilities | `install.ts`, `canvas.ts`, `waits.ts` |
 | 3 | editors | `editors/index.ts`, `editors/docs.ts` |
 | 4 | actions | `actions.ts`, `browser_tools.ts`, `form.ts` |
 | 5 | entrypoint | `server.ts` |

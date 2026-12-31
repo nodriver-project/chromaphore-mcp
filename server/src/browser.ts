@@ -120,13 +120,28 @@ export interface Dialog {
   defaultPrompt?: string;
 }
 
+// One Page.captureAgentSnapshot listing, for a later one's `since`: the
+// browser compares only two taken with the same options, of one document.
+export interface Listing {
+  id: string;
+  options: { offscreenMode: string; scope: string };
+  // Which capture of the tab it was, and of which of its documents.
+  capture: number;
+  document: number;
+}
+
+// The tab went while a command was under way: often what the command did.
+export class TabClosed extends ToolError {}
+
 export class Tab {
   pointer: { x: number; y: number } | null = null;
   viewport: { width: number; height: number } | null = null;
-  lastListingId: string | null = null;
-  // The options lastListingId was taken with: Page.captureAgentSnapshot's
-  // `since` only returns a delta when offscreenMode and scope match.
-  lastListingOptions: { offscreenMode: string; scope: string } = { offscreenMode: 'summary', scope: 'on' };
+  // The last listing the agent was given (whole, or as what changed): what
+  // the next one is compared with. A light answer prints no elements, so it
+  // leaves this alone and keeps its own capture in `counted`, which the next
+  // light answer counts from.
+  listing: Listing | null = null;
+  counted: Listing | null = null;
   // The letters of the page the tab's last listing showed (Browser.lettersFor).
   letters = 'a';
   // When the main frame's latest cross-document load started, while it has
@@ -136,6 +151,17 @@ export class Tab {
   // handled before the answer that told its start (the answer's
   // continuation runs after the pipe's read is dispatched).
   private readonly loadEnded = new Set<number>();
+  // What has happened to the tab, as the browser tells it: these only grow.
+  // The addresses it has had, the tabs its page opened (by target id, with
+  // the address asked for), the documents it has loaded, the captures made.
+  readonly addresses: string[] = [];
+  readonly opened = new Map<string, string>();
+  documents = 0;
+  captures = 0;
+  // How many of the first two the answers so far have told (the first address
+  // is no change). What is beyond that came since, or while the last answer
+  // was being made.
+  readonly told = { addresses: 1, opened: 0 };
   dialog: Dialog | null = null;
   notices: string[] = [];
   closed = false;
@@ -144,16 +170,20 @@ export class Tab {
   // so actions there read no canvas (actions.ts, canvasAfter).
   canvas: { letters: string; lines: string[] } | null = null;
   private dialogWaiters: (() => void)[] = [];
+  private closeWaiters: (() => void)[] = [];
 
   constructor(
     readonly browser: Browser,
     readonly id: string,
     readonly targetId: string,
     readonly sessionId: string,
-  ) {}
+    address = '',
+  ) {
+    this.hadAddress(address);
+  }
 
   async send<T = any>(method: string, params: object = {}, timeoutMs?: number): Promise<T> {
-    const r: any = await this.browser.conn.send<T>(method, params, this.sessionId, timeoutMs);
+    const r: any = await this.whileOpen(method, this.browser.conn.send<T>(method, params, this.sessionId, timeoutMs));
     // What an input action led to, from every command that answers with it,
     // a press of several or the select-all before typing included.
     const outcome = r?.actionOutcome;
@@ -162,14 +192,45 @@ export class Tab {
   }
 
   takeNotices(): string[] {
+    const opened = [...this.opened].slice(this.told.opened);
+    this.told.opened = this.opened.size;
     const n = this.notices;
     this.notices = [];
-    return n;
+    return [...opened.map(([id, url]) => `A new tab opened: ${this.browser.tabIdFor(id)}${url ? `, for ${url}` : ''}.`), ...n];
+  }
+
+  hadAddress(url: string): void {
+    // As a snapshot gives it, which leaves view-source: out.
+    const address = url.replace(/^view-source:/, '');
+    if (address && address !== this.addresses.at(-1)) this.addresses.push(address);
+  }
+
+  // An answer tells the address its capture gave, when `known` addresses were
+  // known as it was asked for: the last of those, or one that came since. One
+  // not among them is new, and the browser's event for it still on its way;
+  // hadAddress then finds it there. An older answer that comes late takes
+  // nothing back.
+  tellAddress(url: string, known: number): void {
+    const at = this.addresses.lastIndexOf(url);
+    if (at < known - 1 && this.addresses.length === known) this.hadAddress(url);
+    this.told.addresses = Math.max(this.told.addresses, this.addresses.lastIndexOf(url) + 1);
+  }
+
+  // Told by the new target's opener, by the action's event, or by both, in
+  // either order; only the event knows a tab opened with Ctrl held.
+  openedTab(targetId: string, url: string): void {
+    this.opened.set(targetId, url || (this.opened.get(targetId) ?? ''));
+  }
+
+  // The address is another than the last answer told.
+  addressChanged(): boolean {
+    return this.addresses.at(-1) !== this.addresses[this.told.addresses - 1];
   }
 
   // Follows the main frame's cross-document loads in what the browser says an
   // action led to (Input.actionOutcome's event, an action's answer).
   noteEvent(ev: any, actionId?: number): void {
+    if (ev?.kind === 'newTab' && ev.targetId) this.openedTab(ev.targetId, ev.url ?? '');
     if (ev?.kind !== 'navigation' || ev.mainFrame === false || ev.sameDocument) return;
     if (ev.state === 'started') {
       if (actionId === undefined || !this.loadEnded.has(actionId)) this.navigationStartedAt = Date.now();
@@ -199,6 +260,47 @@ export class Tab {
     const waiters = this.dialogWaiters;
     this.dialogWaiters = [];
     for (const w of waiters) w();
+  }
+
+  tabClosed(): void {
+    this.closed = true;
+    const waiters = this.closeWaiters;
+    this.closeWaiters = [];
+    for (const w of waiters) w();
+  }
+
+  // `work`, a command of this tab, or TabClosed once the tab has gone: the
+  // browser then never answers what was under way, and refuses what comes
+  // after, sometimes before it says that the tab has gone.
+  async whileOpen<T>(method: string, work: Promise<T>): Promise<T> {
+    let gone = () => {};
+    const closed = new Promise<never>((_, reject) => {
+      gone = () => reject(new TabClosed(`Tab ${this.id} closed before ${method} was answered.`));
+      if (this.closed) gone();
+      else this.closeWaiters.push(gone);
+    });
+    closed.catch(() => {});
+    work.catch(() => {});
+    try {
+      return await Promise.race([closed, work]);
+    } catch (e) {
+      if (e instanceof CdpError && /^Session with given id not found/.test(e.message)) {
+        await Promise.race([closed, new Promise((resolve) => setTimeout(resolve, 300))]);
+      }
+      throw e;
+    } finally {
+      this.closeWaiters = this.closeWaiters.filter((w) => w !== gone);
+    }
+  }
+
+  // As untilDialog, and 'closed' when the tab closes meanwhile.
+  async untilStopped<T>(work: Promise<T>): Promise<T | 'dialog' | 'closed'> {
+    try {
+      return await this.untilDialog(work);
+    } catch (e) {
+      if (e instanceof TabClosed) return 'closed';
+      throw e;
+    }
   }
 
   // Resolves with `work`'s result, or with 'dialog' as soon as a JavaScript
@@ -450,7 +552,7 @@ export class Browser {
 
   private async attach(targetId: string): Promise<Tab> {
     const { sessionId } = await this.conn.send('Target.attachToTarget', { targetId, flatten: true });
-    const tab = new Tab(this, this.tabIdFor(targetId), targetId, sessionId);
+    const tab = new Tab(this, this.tabIdFor(targetId), targetId, sessionId, this.targets.get(targetId)?.url);
     this.tabs.set(targetId, tab);
     // Page events for dialogs and commits; no Runtime domain (docs/DESIGN.md,
     // "Talking to the browser").
@@ -469,6 +571,9 @@ export class Browser {
       case 'Target.targetInfoChanged': {
         const info = p.targetInfo;
         this.targets.set(info.targetId, { url: info.url, title: info.title, type: info.type });
+        this.tabs.get(info.targetId)?.hadAddress(info.url);
+        const opener = info.type === 'page' && info.openerId ? this.tabs.get(info.openerId) : undefined;
+        if (opener && (e.method === 'Target.targetCreated' || opener.opened.has(info.targetId))) opener.openedTab(info.targetId, info.url);
         return;
       }
       case 'Target.targetDestroyed': {
@@ -476,8 +581,8 @@ export class Browser {
         const known = this.targets.get(p.targetId);
         this.targets.delete(p.targetId);
         if (tab) {
-          tab.closed = true;
           this.tabs.delete(p.targetId);
+          tab.tabClosed();
         }
         if (known?.type === 'page') this.notices.push(`Tab ${this.tabIdFor(p.targetId)} closed.`);
         if (this.activeTargetId === p.targetId) this.activeTargetId = null;
@@ -504,6 +609,9 @@ export class Browser {
     const tab = [...this.tabs.values()].find((t) => t.sessionId === e.sessionId);
     if (!tab) return;
     switch (e.method) {
+      case 'Page.frameNavigated':
+        if (!p.frame.parentId) tab.documents++;
+        return;
       case 'Page.javascriptDialogOpening':
         tab.dialogOpened({ type: p.type, message: p.message, defaultPrompt: p.defaultPrompt });
         return;
@@ -517,7 +625,7 @@ export class Browser {
         return;
       case 'Input.actionOutcome':
         tab.noteEvent(p.event, p.actionId);
-        tab.notices.push(`Later, from an earlier action: ${describeEvent(p.event)}.`);
+        if (!toldAsTab(p.event)) tab.notices.push(`Later, from an earlier action: ${describeEvent(p.event)}.`);
         return;
     }
   }
@@ -646,6 +754,9 @@ function toLetters(n: number): string {
   for (let k = n + 1; k > 0; k = Math.floor((k - 1) / 26)) s = String.fromCharCode(97 + ((k - 1) % 26)) + s;
   return s;
 }
+
+// A new tab is told once, from Tab.opened (takeNotices), not by its event too.
+export const toldAsTab = (ev: any): boolean => ev?.kind === 'newTab' && !!ev.targetId;
 
 export function describeEvent(ev: any): string {
   switch (ev.kind) {

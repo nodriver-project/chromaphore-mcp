@@ -12,8 +12,9 @@ import { fillForm } from './form.js';
 import { DEFAULT_MINUTES, MAX_MINUTES } from './video.js';
 import { checkInstall, install } from './install.js';
 import { moveFromChromeleon, removePendingReleases, sweepPageCounts } from './paths.js';
+import { WAIT_DEFAULT_MS, WAIT_MAX_MS } from './waits.js';
 
-const VERSION = '0.6.0';
+const VERSION = '0.7.0';
 
 // The replay options (not_before, type's seed, and a burst's check against
 // the text it must leave) need values only a caller's own pipeline makes, so
@@ -31,9 +32,9 @@ const REPLAY_GUIDE = `The replay options are on, for input whose time or text a 
 
 const INSTRUCTIONS =`Tools for driving the Chromaphore browser, a Chromium build whose input is timed like a person's and whose fingerprint is set per launch. Use them to test or debug a site, reproduce a bug with real input, or read pages through a real browser.
 
-Loop: browser_open, then navigate. Every action (click, type, fill_form, press, scroll, hover, navigate) waits for the page to settle and answers with what changed (after: "changes" by default; pass after: "none" to suppress the element listing or after: "full" for the whole page listing), so you rarely need observe after one. Call observe for a full listing of the page; call view only when the text is not enough (it costs about 1,500 tokens).
+Loop: browser_open, then navigate. Every action (click, type, fill_form, press, scroll, hover, navigate) waits for the page to settle and answers with what changed (after: "changes" by default; pass after: "none" for a light answer without the element lines and without a picture, or after: "full" for the whole page listing), so you rarely need observe after one. Call observe for a full listing of the page, with until to wait first for something slow (a text, an element, an address, a new tab); call view only when the text is not enough (it costs about 1,500 tokens).
 
-Elements are named by ids like a12 from the listings. Each page gets its own letters (a12 on one page, b12 on the next after a navigation, a reload or in another tab); a page restored by going back keeps its letters. An id stays valid while its element is on its page, across scrolls and later listings; one from a page the tab has left, or a gone element, is refused with the reason, never used on another element. Clicks move a real pointer along a curved path and scroll the element into view first; typing is human-paced, so long texts take seconds.
+Elements are named by ids like a12 from the listings. Each page gets its own letters (a12 on one page, b12 on the next after a navigation, a reload or in another tab); a page restored by going back keeps its letters. An id stays valid while its element is on its page, across scrolls and later listings; one from a page the tab has left, or a gone element, is refused with the reason, never used on another element. An element whose name has changed since you saw it is refused once, with its new name: if it is still the one you mean, send the same call again. Clicks move a real pointer along a curved path and scroll the element into view first; typing is human-paced, so long texts take seconds.
 
 A JavaScript dialog blocks the page until answered with dialog. The listing marks elements outside the view and covered elements; act on covered ones only after closing what covers them.
 
@@ -103,8 +104,30 @@ const after = z
   .enum(['none', 'changes', 'full'])
   .optional()
   .describe(
-    'What listing to return after the action settles: changes (default: what changed since the last listing), none (suppress the element listing; layers opened/closed, focus, announcements and canvas/editor lines stay), or full (the whole page listing, as observe gives it).',
+    'What listing to return after the action settles: changes (default: what changed since the last listing), none (a light answer, the quickest: element changes are counted, not listed, except a new name of the element acted on, and no picture is taken, so there is no snapshot_id; layers opened/closed, focus, address, announcements and canvas/editor lines stay), or full (the whole page listing, as observe gives it).',
   );
+// What observe waits for (waits.ts). The rules between the fields are checked
+// there, for refusals in plain words.
+const until = z
+  .object({
+    text: z.string().optional().describe('Text the page shows, in any frame (case and spacing do not count), or the label, title or placeholder of a control.'),
+    selector: z.string().optional().describe('A CSS selector; its first match must be as state says.'),
+    xpath: z.string().optional().describe('An XPath expression that selects nodes, instead of selector. The page works it out again every 100 to 300 ms on its own thread: keep it narrow.'),
+    state: z
+      .enum(['attached', 'box', 'visible', 'hidden'])
+      .optional()
+      .describe("For selector or xpath: visible (default), attached (in the document, shown or not), box (has a size), or hidden (not visible, or no match; looked for in the page's own document, or in frame)."),
+    frame: z.string().optional().describe("For selector or xpath: an iframe's id from a listing (a7); only its document is looked in. Without it, every frame."),
+    gone: z.string().optional().describe('An element id from a listing: until it has left the page or is no longer shown.'),
+    appeared: z.boolean().optional().describe('Until more elements show than at this call.'),
+    url_changed: z.boolean().optional().describe('Until the address differs from the one you were told last (a change since then counts, before this call too).'),
+    url_contains: z.string().optional().describe('Until the address contains this.'),
+    new_tab: z.boolean().optional().describe('Until the page opens a tab no answer has told you of (one opened before this call counts too).'),
+    timeout_ms: z.number().int().min(0).max(WAIT_MAX_MS).optional().describe(`How long to wait (default ${WAIT_DEFAULT_MS}, at most ${WAIT_MAX_MS}).`),
+  })
+  .strict()
+  .optional()
+  .describe('Wait for this first, then let the page settle and list it. With several conditions, any one ends the wait.');
 const notBefore = z
   .union([z.string(), z.number()])
   .optional()
@@ -343,7 +366,7 @@ server.registerTool(
   {
     title: 'List the page',
     description:
-      'Waits for the page to settle and lists it: one line per element with its id (a12), role, name, value, states and where it is; what is open on top (a dialog, a menu); and live-region announcements. Elements in view that can be acted on carry the [color] of their outline on the screenshot view shows.',
+      'Waits for the page to settle and lists it: one line per element with its id (a12), role, name, value, states and where it is; what is open on top (a dialog, a menu); and live-region announcements. With until it first waits, inside the browser, for what you name; a wait that runs out is an error that says what was there instead, with the listing under it. Elements in view that can be acted on carry the [color] of their outline on the screenshot view shows.',
     inputSchema: {
       offscreen: z
         .enum(['none', 'summary', 'full'])
@@ -353,10 +376,17 @@ server.registerTool(
         .enum(['all'])
         .optional()
         .describe('all: also list elements behind what is open on top, which a click cannot reach.'),
+      until,
     },
     annotations: { readOnlyHint: true },
   },
-  (args) => guard(async () => act.observe(await current().tab(), args.offscreen, args.scope)),
+  (args, extra) =>
+    guard(async () => {
+      const tab = await current().tab();
+      if (!args.until) return act.observe(tab, args.offscreen, args.scope, extra.signal);
+      const r = await act.observeAfter(tab, args.until, { offscreen: args.offscreen, scope: args.scope, signal: extra.signal });
+      return text(r.text, r.isError);
+    }),
 );
 
 server.registerTool(

@@ -32,6 +32,7 @@ jobs:
         working-directory: server
         run: |
           node test/ids_unit.mjs
+          node test/light_unit.mjs
           node test/bursts_unit.mjs
           node test/canvas_unit.mjs
           node test/form_unit.mjs

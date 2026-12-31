@@ -18,7 +18,7 @@ Imports flow strictly downward (`LAYER` rule in `tools/check_conventions.mjs`):
 ```
 0  foundation    cdp.ts, paths.ts, listing.ts
 1  runtime       launcher.ts, video.ts, browser.ts
-2  capabilities  install.ts, canvas.ts
+2  capabilities  install.ts, canvas.ts, waits.ts
 3  editors       editors/index.ts, editors/docs.ts
 4  actions       actions.ts, browser_tools.ts, form.ts
 5  entrypoint    server.ts
@@ -54,6 +54,7 @@ A curated subset of Chromaphore's custom CDP commands and NoDriver's agent tool 
 - **Conventions and consistency check:** `node tools/check_conventions.mjs` (add `--check-bundle` to verify `plugin/dist/*.mjs` matches `server/src/` byte-for-byte without writing)
 - **Unit tests (no browser):** run from `server/`:
   - `node test/ids_unit.mjs`
+  - `node test/light_unit.mjs`
   - `node test/bursts_unit.mjs`
   - `node test/canvas_unit.mjs`
   - `node test/form_unit.mjs`

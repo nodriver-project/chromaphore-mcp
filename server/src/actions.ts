@@ -5,10 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomInt } from 'node:crypto';
 import { CdpError } from './cdp.js';
-import { ToolError, describeEvent, onActivePage, pageOf, predates, type Shown, type Tab } from './browser.js';
+import { TabClosed, ToolError, describeEvent, onActivePage, pageOf, predates, toldAsTab, type Shown, type Tab } from './browser.js';
 import { aim, canvasChange, canvasSection, caution, linesOf, normalise, readCanvas, type CanvasRead, type Line } from './canvas.js';
 import { editorLines } from './editors/index.js';
-import { clip, formatChange, formatListing, formatQuietChange, settleLine } from './listing.js';
+import { clip, formatChange, formatListing, formatQuietChange, idOf, settleLine } from './listing.js';
+import { checkWait, findScript, foundWords, metLine, missedLine, untilOf, WAIT_DEFAULT_MS, WAIT_MAX_MS, waitWords, type Found, type WaitFor } from './waits.js';
 
 // Screenshots kept for `view`, newest last. The browser shrinks a large
 // view's screenshot to about 1,125,000 pixels: `scale` is the image's pixels
@@ -82,36 +83,55 @@ async function settle(tab: Tab, armId?: number): Promise<any> {
 const DEFAULT_LISTING_OPTIONS = { offscreenMode: 'summary', scope: 'on' } as const;
 type ListingOptions = { offscreenMode: string; scope: string };
 
+// A capture, with its options and how many of the tab's addresses were known
+// when it was asked for (Tab.tellAddress).
+interface Captured {
+  snap: any;
+  opts: ListingOptions;
+  known: number;
+}
+
 async function capture(
   tab: Tab,
   params: { offscreenMode?: string; scope?: string; since?: string },
-): Promise<{ snap: any; opts: ListingOptions }> {
-  const full = { format: 'jpeg', quality: 80, ...DEFAULT_LISTING_OPTIONS, ...params };
+  picture = true,
+): Promise<Captured> {
+  const shot = picture ? { format: 'jpeg', quality: 80 } : { includeScreenshot: false };
+  const full = { ...shot, ...DEFAULT_LISTING_OPTIONS, ...params };
+  const take = async (p: typeof full): Promise<Captured> => {
+    const known = tab.addresses.length;
+    const snap = await onActivePage(() => tab.send('Page.captureAgentSnapshot', p, 30_000));
+    tab.captures++;
+    return { snap, opts: { offscreenMode: p.offscreenMode, scope: p.scope }, known };
+  };
   try {
-    const snap = await onActivePage(() => tab.send('Page.captureAgentSnapshot', full, 30_000));
-    return { snap, opts: { offscreenMode: full.offscreenMode, scope: full.scope } };
+    return await take(full);
   } catch (e) {
     if (!(e instanceof CdpError) || !/changed document during the capture/.test(e.message)) throw e;
     await settle(tab);
     // A document change invalidated any `since` baseline; a fresh capture after
     // an action falls back to the defaults, while an explicit observe keeps its own.
-    const retry = params.since ? { format: 'jpeg', quality: 80, ...DEFAULT_LISTING_OPTIONS } : full;
-    const snap = await onActivePage(() => tab.send('Page.captureAgentSnapshot', retry, 30_000));
-    return { snap, opts: { offscreenMode: retry.offscreenMode, scope: retry.scope } };
+    return take(params.since ? { ...shot, ...DEFAULT_LISTING_OPTIONS } : full);
   }
 }
 
-function remember(tab: Tab, snap: any, opts: ListingOptions = DEFAULT_LISTING_OPTIONS): string | null {
+// `printed`: the answer lists the elements, or how they changed. A light
+// answer doesn't, so what it captured is only what the next light one counts
+// from, never what the agent has seen.
+function remember(tab: Tab, { snap, opts, known }: Captured, printed: boolean): string | null {
   tab.letters = tab.browser.lettersFor(tab.targetId, snap.documentId);
-  tab.lastListingId = snap.listingId;
-  tab.lastListingOptions = { ...opts };
-  // An element shown before is kept as it is now, printed or not, as
-  // NoDriver's ListingMemory.given keeps it: what a reply leaves out of a
-  // delta (a title that changed with the name the same) is not a change the
-  // agent missed.
+  tab.counted = { id: snap.listingId, options: { ...opts }, capture: tab.captures, document: tab.documents };
+  if (printed) tab.listing = tab.counted;
+  tab.tellAddress(snap.url, known);
+  // An element shown before and still named the same is kept as it reads now:
+  // a placeholder that changed under the same name is not a change the agent
+  // missed. One with another name, or with none and another text, stays as
+  // the agent saw it, so an id is refused before it is acted on under words
+  // nobody was told; the lines printed after this (shownOn) tell the new ones.
   const shown = pageOf(tab.letters)?.shown;
   for (const e of snap.elements ?? []) {
-    if (shown && e.label && shown.has(e.label)) shown.set(e.label, { role: e.role, name: e.name, reads: e.reads });
+    const was = e.label && shown?.get(e.label);
+    if (was && was.role === e.role && was.name === e.name && (e.name || was.reads === e.reads)) shown!.set(e.label, { role: e.role, name: e.name, reads: e.reads });
   }
   tab.viewport = { width: snap.viewport.width, height: snap.viewport.height };
   return keepImage(snap.screenshot, {
@@ -123,7 +143,8 @@ function remember(tab: Tab, snap: any, opts: ListingOptions = DEFAULT_LISTING_OP
 }
 
 function noticesOf(tab: Tab): string[] {
-  return [...tab.browser.takeNotices(), ...tab.takeNotices()];
+  // The tab's first: a tab it opened may have closed again since.
+  return [...tab.takeNotices(), ...tab.browser.takeNotices()];
 }
 
 function withSnapshotId(text: string, id: string | null): string {
@@ -142,8 +163,8 @@ function dialogLine(tab: Tab): string {
 // next action, or that there were none, so a page without canvas text costs
 // no read after an action. A read that fails or meets a dialog adds nothing.
 async function canvasRead(tab: Tab) {
-  const r = await tab.untilDialog(readCanvas(tab).catch(() => null));
-  if (r === 'dialog' || !r) return null;
+  const r = await tab.untilStopped(readCanvas(tab).catch(() => null));
+  if (typeof r === 'string' || !r) return null;
   return { read: r, lines: linesOf(r) };
 }
 
@@ -157,8 +178,8 @@ async function editorSays(tab: Tab, c: { read: CanvasRead; lines: Line[] }): Pro
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.text);
     return r.result?.value ?? null;
   };
-  const r = await tab.untilDialog(editorLines({ read: c.read, lines: c.lines, evaluate }).catch(() => null));
-  return r === 'dialog' || !r ? null : ['', ...r];
+  const r = await tab.untilStopped(editorLines({ read: c.read, lines: c.lines, evaluate }).catch(() => null));
+  return typeof r === 'string' || !r ? null : ['', ...r];
 }
 
 // The tab keeps the lines of a page that showed canvas text or that an
@@ -169,13 +190,19 @@ function keepCanvas(tab: Tab, lines: Line[], editor: string[] | null): void {
 }
 
 async function canvasListing(tab: Tab): Promise<string[]> {
+  return tellCanvas(tab, await canvasNow(tab));
+}
+
+async function canvasNow(tab: Tab) {
+  const c = tab.browser.modern ? await canvasRead(tab) : null;
+  return c && { ...c, editor: await editorSays(tab, c) };
+}
+
+function tellCanvas(tab: Tab, c: Awaited<ReturnType<typeof canvasNow>>): string[] {
   tab.canvas = null;
-  if (!tab.browser.modern) return [];
-  const c = await canvasRead(tab);
   if (!c) return [];
-  const editor = await editorSays(tab, c);
-  keepCanvas(tab, c.lines, editor);
-  return [...canvasSection(c.read, c.lines), ...(editor ?? [])];
+  keepCanvas(tab, c.lines, c.editor);
+  return [...canvasSection(c.read, c.lines), ...(c.editor ?? [])];
 }
 
 // After an action: the whole section when the answer is a whole listing (a
@@ -196,8 +223,9 @@ async function canvasAfter(tab: Tab, wholeListing: boolean): Promise<string[]> {
 }
 
 // What to return once an action settles: "changes" (default: delta since the
-// last listing, or full on a new document), "none" (suppress the element
-// lines while keeping layers, focus, announcements and canvas/editor lines),
+// last listing, or full on a new document), "none" (a light answer: no
+// picture, and the element lines counted, not listed; layers, focus,
+// announcements and canvas/editor lines stay),
 // or "full" (the whole page listing, as observe gives it).
 export type AfterMode = 'none' | 'changes' | 'full';
 
@@ -207,34 +235,40 @@ export async function afterAction(
   said: string[],
   outcome?: any,
   after: AfterMode = 'changes',
+  // The ids of the elements it acted on.
+  acted: (string | undefined)[] = [],
 ): Promise<string> {
   const lines = [...said];
-  for (const ev of outcome?.events ?? []) lines.push(`It led to ${describeEvent(ev)}.`);
+  for (const ev of outcome?.events ?? []) if (!toldAsTab(ev)) lines.push(`It led to ${describeEvent(ev)}.`);
+  return settledAnswer(tab, lines, outcome?.actionId, after, acted);
+}
+
+// What the answer is made from. With after "none" nobody looks at a picture
+// or a listing, so the snapshot is taken without its picture: the part that
+// costs (docs/DESIGN.md, "The light answer"). The rest of the snapshot stays,
+// for the facts the answer gives (the focus by id, the count of changes, the
+// scroll) and for the checks an id gets before it is acted on.
+async function settledAnswer(tab: Tab, lines: string[], armId: number | undefined, after: AfterMode, acted: (string | undefined)[] = []): Promise<string> {
+  const light = after === 'none';
+  const base = after === 'full' ? null : light ? tab.counted : tab.listing;
   const work = (async () => {
-    const report = await settle(tab, outcome?.actionId);
-    if (after === 'full') {
-      const captured = await capture(tab, {});
-      return { report, snap: captured.snap, opts: captured.opts };
-    }
-    const opts = tab.lastListingId ? tab.lastListingOptions : DEFAULT_LISTING_OPTIONS;
-    const nonDefault =
-      opts.offscreenMode !== DEFAULT_LISTING_OPTIONS.offscreenMode ||
-      opts.scope !== DEFAULT_LISTING_OPTIONS.scope;
-    let captured = await capture(tab, tab.lastListingId ? { since: tab.lastListingId, ...opts } : {});
-    // When an action leaves the baseline (e.g. a navigation to a new page),
-    // drop any carried non-default observe options back to the defaults so a
-    // one-off observe({ offscreen: "full" }) or scope: "all" does not stick.
-    if (nonDefault && (!captured.snap.delta || captured.snap.baseline === false)) {
-      captured = await capture(tab, {});
-    }
-    return { report, snap: captured.snap, opts: captured.opts };
+    const report = await settle(tab, armId);
+    // The browser compares with a document's last three listings. With nothing
+    // to compare, the listing takes the default options: a one-off
+    // observe({ offscreen: "full" }) or scope: "all" does not stick.
+    const comparable = base?.document === tab.documents && tab.captures - base.capture < 3;
+    return { report, ...(await capture(tab, comparable ? { since: base.id, ...base.options } : {}, !light)) };
   })();
-  const r = await tab.untilDialog(work);
-  if (r === 'dialog') return [...lines, ...noticesOf(tab), dialogLine(tab)].join('\n');
+  const r = await tab.untilStopped(work);
+  if (typeof r === 'string') return stoppedAnswer(tab, r, lines);
   const unsettled = settleLine(r.report);
   if (unsettled) lines.push(unsettled);
-  const id = remember(tab, r.snap, r.opts);
-  const whole = after === 'full' || (after === 'changes' && (!r.snap.delta || r.snap.baseline === false));
+  const id = remember(tab, r, !light);
+  if (light) lines.push(...newNames(tab, r.snap, acted));
+  const whole = !light && (after === 'full' || !r.snap.delta || r.snap.baseline === false);
+  if (whole && base?.document === tab.documents) {
+    lines.push('Too many light answers (after: "none") came since the last listing to say only what changed: this is the whole page.');
+  }
   const change =
     after === 'full'
       ? formatListing(r.snap, tab.id, tab.letters, shownOn(tab))
@@ -245,13 +279,233 @@ export async function afterAction(
   return withSnapshotId(lines.join('\n'), id);
 }
 
-export async function observe(tab: Tab, offscreen?: string, scope?: string): Promise<string> {
+// A light answer names no elements but those it acted on, when they are
+// called something else since: a counter, "Copy" that says "Copied!". Told, the
+// name counts as seen; any other element's new name stays unseen.
+function newNames(tab: Tab, snap: any, acted: (string | undefined)[]): string[] {
+  const shown = pageOf(tab.letters)?.shown;
+  const lines: string[] = [];
+  for (const id of new Set(acted.map((a) => a?.trim().toLowerCase()))) {
+    const e = id && snap.elements?.find((x: any) => idOf(x.label, tab.letters) === id);
+    const was = e && shown?.get(e.label);
+    if (!was || (e.name === was.name && !(e.reads && renamedTo(was, e.reads)))) continue;
+    lines.push(`${id} now reads ${JSON.stringify(clip(e.name || headOf(e.reads ?? '')))}.`);
+    shownOn(tab)(e);
+  }
+  return lines;
+}
+
+// The answer when a dialog opened, or the tab closed itself, before the page
+// could be read: what was done, and that.
+function stoppedAnswer(tab: Tab, why: 'dialog' | 'closed', lines: string[]): string {
+  return [...lines, ...noticesOf(tab), ...(why === 'dialog' ? [dialogLine(tab)] : [])].join('\n');
+}
+
+export async function observe(tab: Tab, offscreen?: string, scope?: string, signal?: AbortSignal): Promise<string> {
   assertNoDialog(tab);
-  await settle(tab);
-  const { snap, opts } = await capture(tab, { offscreenMode: offscreen ?? 'summary', scope: scope ?? 'on' });
-  const id = remember(tab, snap, opts);
-  const listing = formatListing(snap, tab.id, tab.letters, shownOn(tab));
-  return withSnapshotId([...noticesOf(tab), listing, ...(await canvasListing(tab))].join('\n'), id);
+  return listPage(tab, [], { offscreen, scope, settleFirst: true, signal });
+}
+
+interface ListOptions {
+  offscreen?: string;
+  scope?: string;
+  settleFirst?: boolean;
+  signal?: AbortSignal;
+}
+
+async function listPage(tab: Tab, lines: string[], o: ListOptions): Promise<string> {
+  const r = await tab.untilStopped(
+    (async () => {
+      if (o.settleFirst) await settle(tab);
+      notCancelled(o.signal);
+      return capture(tab, { offscreenMode: o.offscreen ?? 'summary', scope: o.scope ?? 'on' });
+    })(),
+  );
+  const canvas = typeof r === 'string' ? null : await canvasNow(tab);
+  // Nothing is waited for from here on: a cancelled answer tells nothing, so
+  // it must not count anything as told.
+  notCancelled(o.signal);
+  if (typeof r === 'string') return stoppedAnswer(tab, r, lines);
+  const id = remember(tab, r, true);
+  const listing = formatListing(r.snap, tab.id, tab.letters, shownOn(tab));
+  return withSnapshotId([...lines, ...(lines.length ? [''] : []), ...noticesOf(tab), listing, ...tellCanvas(tab, canvas)].join('\n'), id);
+}
+
+// --- observe with until: waiting inside the browser ----------------------
+
+// Waits for what `w` names (Page.agentSettle's until), lets the page settle,
+// then lists it. A wait that runs out is an error that says what was there
+// instead, with the listing under it. The browser counts from this call; for
+// another address or a new tab, what no answer has told yet counts too.
+export async function observeAfter(
+  tab: Tab,
+  w: WaitFor,
+  o: { offscreen?: string; scope?: string; signal?: AbortSignal } = {},
+): Promise<{ text: string; isError: boolean }> {
+  assertNoDialog(tab);
+  checkWait(w);
+  const timeoutMs = Math.min(w.timeout_ms ?? WAIT_DEFAULT_MS, WAIT_MAX_MS);
+  const began = Date.now();
+  const work = (async () => {
+    const frame = w.frame !== undefined ? await frameOf(tab, w.frame) : undefined;
+    const leaving = w.gone !== undefined ? await stillThere(tab, w.gone) : undefined;
+    const until = untilOf(w, { mainFrameId: tab.targetId, frameId: frame?.id, goneNodeId: leaving?.agentNodeId });
+    notCancelled(o.signal);
+    // An element that went before this call, alone or with its page, is gone.
+    const report = await waitFor(tab, w, until, timeoutMs, leaving === null, o.signal);
+    notCancelled(o.signal);
+    const met: boolean | undefined = report.untilSeen;
+    return { met, report, instead: met === false ? await thereInstead(tab, w, report) : [] };
+  })();
+  const r = await unlessCancelled(tab.untilStopped(work), o.signal);
+  if (typeof r === 'string') return { text: stoppedAnswer(tab, r, [`Stopped waiting for ${waitWords(w)}.`]), isError: true };
+  const ms = Date.now() - began;
+  const lines = [
+    r.met === undefined
+      ? `This browser cannot wait for ${waitWords(w)}: the page was only left to settle. Observe again, or read it with eval_js.`
+      : r.met
+        ? metLine(w, ms)
+        : missedLine(w, ms, r.instead),
+  ];
+  const unsettled = settleLine(r.report);
+  if (unsettled) lines.push(unsettled);
+  const text = await unlessCancelled(listPage(tab, lines, o), o.signal);
+  return { text, isError: r.met === false };
+}
+
+const CANCELLED = 'The call was cancelled; nothing was listed.';
+
+function notCancelled(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new ToolError(CANCELLED);
+}
+
+function unlessCancelled<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  work.catch(() => {});
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(new ToolError(CANCELLED));
+    if (signal.aborted) return stop();
+    signal.addEventListener('abort', stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+  });
+}
+
+// Arms, then compares, then waits with that arm: the browser tells what
+// happened before the arm ahead of its answer, and counts what comes after,
+// so nothing falls between.
+//
+// All on a session of the wait's own. When the wait is cancelled, or a dialog
+// or the tab's closing stops it, leaving the session ends it in the browser,
+// which would go on asking the page; another arm would end it too, but could
+// displace the arm of the next call.
+async function waitFor(tab: Tab, w: WaitFor, until: object, timeoutMs: number, gone: boolean, signal?: AbortSignal): Promise<any> {
+  const deadline = Date.now() + timeoutMs;
+  const conn = tab.browser.conn;
+  const { sessionId } = await conn.send('Target.attachToTarget', { targetId: tab.targetId, flatten: true });
+  const ask = (method: string, params: object = {}, ms = 0) =>
+    unlessCancelled(tab.untilDialog(onActivePage(() => tab.whileOpen(method, conn.send(method, params, sessionId, ms + 8_000)))), signal);
+  // A dialog, or the tab's closing, is told by observeAfter, which hears it too.
+  const once = async (): Promise<any> => {
+    const { armId } = await ask('Page.agentSettleArm');
+    const came = gone || (w.new_tab && tab.opened.size > tab.told.opened) || (w.url_changed && tab.addressChanged());
+    if (came) return { ...(await ask('Page.agentSettle', { armId }, 60_000)), untilSeen: true };
+    const left = Math.max(0, deadline - Date.now());
+    return ask('Page.agentSettle', { armId, until, timeoutMs: left }, left);
+  };
+  try {
+    const r = await once();
+    // Another call armed meanwhile: from then on this wait saw nothing of the
+    // page. Looked once more, so that it does not say what is there is not.
+    const blinded = r.untilSeen === false && r.settle?.stillChanging?.some((c: any) => c.what === 'not the current arm');
+    return blinded ? await once() : r;
+  } catch (e) {
+    if (!(e instanceof CdpError)) throw e;
+    // The page left between the id's check and the wait, and the element with it.
+    if (w.gone !== undefined && /goneAgentNodeId is not an id/.test(e.message)) return { ...(await settle(tab)), untilSeen: true };
+    // checkWait lets no empty until through: a browser that says so knows
+    // none of the conditions given. One that knows no until at all answers
+    // without untilSeen.
+    if (/names nothing to wait for/.test(e.message)) return settle(tab);
+    if (/until/.test(e.message)) {
+      throw new ToolError(`Nothing was waited for: ${waitWords(w)}: ${e.message}.`);
+    }
+    throw e;
+  } finally {
+    conn.send('Target.detachFromTarget', { sessionId }).catch(() => {});
+  }
+}
+
+// What was there when a wait ran out, one clause for each condition given.
+async function thereInstead(tab: Tab, w: WaitFor, r: any): Promise<string[]> {
+  const out: string[] = [];
+  if (w.text !== undefined) out.push('no frame shows that text');
+  if (w.selector !== undefined || w.xpath !== undefined) out.push(await lookFor(tab, w));
+  if (w.gone !== undefined) {
+    const life = await stillThere(tab, w.gone).catch(() => null);
+    if (life) out.push(`${w.gone} (${described(life)}) is still on the page`);
+  }
+  if (w.appeared) {
+    const n = r.settle?.shownChange;
+    out.push(typeof n === 'number' && n < 0 ? `${-n} element(s) fewer show than before` : 'no more elements show than before');
+  }
+  if (w.url_changed || w.url_contains !== undefined) out.push(`the address is ${clip(tab.addresses.at(-1), 300) || 'not known yet'}`);
+  if (w.new_tab) out.push('no tab was opened since the last answer');
+  return out;
+}
+
+// What matches in the page, or in the frame waited in as it is now: an iframe
+// the page has replaced, or one inside another site's frame, included.
+async function lookFor(tab: Tab, w: WaitFor): Promise<string> {
+  const unread = `${w.frame !== undefined ? `frame ${w.frame}` : 'the page'} could not be read`;
+  let frame: Frame = { id: tab.targetId, holder: tab.targetId };
+  if (w.frame !== undefined) {
+    try {
+      frame = await frameOf(tab, w.frame);
+    } catch (e) {
+      if (e instanceof ToolError) return `frame ${w.frame} is no longer on the page`;
+      throw e;
+    }
+  }
+  const read = async (send: (m: string, p?: object) => Promise<any>): Promise<Found | null> => {
+    const { executionContextId: contextId } = await send('Page.createIsolatedWorld', { frameId: frame.id, worldName: 'chromaphore' });
+    const r = await send('Runtime.evaluate', { expression: findScript(w), contextId, returnByValue: true });
+    return r.exceptionDetails ? null : (r.result?.value ?? null);
+  };
+  // A frame answers on the session of its own process: that of the document
+  // its element is in, or one of its own.
+  for (const root of new Set([frame.holder, frame.id])) {
+    const found = await withSession(tab, root, read).catch(() => null);
+    if (found) return foundWords(w, found);
+  }
+  return unread;
+}
+
+// An iframe's document, and the local root its element is in.
+interface Frame {
+  id: string;
+  holder: string;
+}
+
+// Only looked in, never acted on: an iframe behind a dialog or out of view
+// will do, so none of the checks for acting (resolve).
+async function frameOf(tab: Tab, id: string): Promise<Frame> {
+  const life = await stillThere(tab, id);
+  const at = life && (await onActivePage(() => tab.send('Page.resolveAgentNode', { agentNodeId: life.agentNodeId })));
+  if (!at?.found) throw new ToolError(`Nothing was waited for: ${id} is no longer on the page or not laid out. Call observe for current ids.`);
+  const node = await withSession(tab, at.localRootFrameId, (send) => send('DOM.describeNode', { backendNodeId: at.backendNodeId }).then((r) => r.node));
+  if (!node?.frameId) throw new ToolError(`Nothing was waited for: ${id} is not a frame. Give until's frame the id of an iframe from a listing.`);
+  return { id: node.frameId, holder: at.localRootFrameId };
+}
+
+// The element an id names, or null when it has gone, alone or with its page.
+async function stillThere(tab: Tab, id: string): Promise<any | null> {
+  const { page, label } = pageAndLabel(tab, id);
+  const life = await onActivePage(() => tab.send('Page.agentNodesAlive', { labels: [label] }));
+  if (life.documentId !== page.documentId) return null;
+  const node = life.nodes?.[0];
+  if (node?.state === 'gone') return null;
+  if (node?.agentNodeId === undefined) throw new ToolError(`Nothing was waited for: ${id} is not an element of this page. Call observe for current ids.`);
+  return node;
 }
 
 // --- the pointer --------------------------------------------------------
@@ -295,7 +549,9 @@ export interface Target {
   label: string;
 }
 
-export async function resolve(tab: Tab, id: string): Promise<Target> {
+// The page an id was given on and the browser's label for its element there;
+// an id of another tab or browser, or of none, is refused.
+function pageAndLabel(tab: Tab, id: string) {
   const m = /^([a-z]+)(\d+)$/i.exec(id.trim());
   if (!m) throw new ToolError(`"${id}" is not an element id; ids look like a12 and come from the listings.`);
   const page = pageOf(m[1].toLowerCase());
@@ -310,6 +566,11 @@ export async function resolve(tab: Tab, id: string): Promise<Target> {
         : `${id} is from a tab closed since. Call observe for current ids.`,
     );
   }
+  return { page, label: `a${m[2]}` };
+}
+
+export async function resolve(tab: Tab, id: string): Promise<Target> {
+  const { page, label } = pageAndLabel(tab, id);
   // A load under way: the renderer would hold the lookup until it lands, and
   // the ids are of the page that is leaving.
   if (tab.navigationPending()) {
@@ -317,7 +578,6 @@ export async function resolve(tab: Tab, id: string): Promise<Target> {
       `${id} is of a page that is loading a new document: its ids will be gone when it lands. Call observe once it has.`,
     );
   }
-  const label = `a${m[2]}`;
   const life = await onActivePage(() => tab.send('Page.agentNodesAlive', { labels: [label], layers: true }));
   if (life.documentId !== page.documentId) {
     throw new ToolError(
@@ -377,11 +637,11 @@ function idRefusal(id: string, life: any, shown: Map<string, Shown>, label: stri
   if (placement === 'unlisted') {
     return `${id} (${what}) is on the page but no longer listed: hidden, or no longer something to act on. Call observe.`;
   }
-  if (seen && life.reads && !stillReads(seen, life.reads)) {
-    const was = seen.reads ? described({ role: seen.role, name: headOf(seen.reads) }) : what;
-    // Told now: a retry acts on what it reads as.
-    shown.set(label, { role: life.role, name: headOf(life.reads), reads: life.reads });
-    return `${id} was ${was} when you saw it; it now reads "${headOf(life.reads)}". Call observe if the page has moved on, or act on what it is now.`;
+  const renamed = seen && life.reads ? renamedTo(seen, life.reads) : null;
+  if (renamed !== null) {
+    // Told now: a retry acts on what it is called now.
+    shown.set(label, { role: life.role, name: renamed, reads: life.reads });
+    return `${id} was ${what} when you saw it; it now reads "${clip(renamed, 60)}". The same call with this id now acts on it as it is; if the page has moved on, call observe instead.`;
   }
   return null;
 }
@@ -410,14 +670,51 @@ function headOf(reads: string): string {
 
 const squash = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-// Whether it still reads as listed, by NoDriver's rule: the same head, or one
-// that only grew or shrank by whole words; an element read as nothing, then
-// or now, gives nothing to judge by.
-function stillReads(seen: Shown, now: string): boolean {
-  if (!seen.reads) return readsAsNamed(seen, now);
-  const was = squash(headOf(seen.reads));
-  const is = squash(headOf(now));
-  return !was || !is || was === is || is.startsWith(was + ' ') || was.startsWith(is + ' ');
+// A reading taken apart: the parts of its label (the aria-label, the texts
+// that label it, the title, the placeholder, a button's value) and its text.
+function partsOf(reads: string): { parts: string[]; text: string } {
+  const nl = reads.indexOf('\n');
+  const label = (nl >= 0 ? reads.slice(0, nl) : reads).trim();
+  return { parts: label ? label.split('; ') : [], text: nl >= 0 ? reads.slice(nl + 1).trim() : '' };
+}
+
+// The same words, but for a count in brackets at the end: "Inbox (3)" and
+// "Inbox (4)". Other numbers count: "Pay $10", "Item 2".
+const uncounted = (s: string) => squash(s).replace(/ ?[([]\d[\d.,]*\+?[)\]]$/, '');
+const sameWords = (a: string, b: string) => uncounted(a) === uncounted(b);
+
+// What an element is called now, when that is another name than it was seen
+// with, else null. What it reads as says its name among other things, so the
+// name is looked for in the old reading and compared where it stood: a
+// tooltip, an access key or a placeholder that changed beside it is no other
+// element. Any other word in the name is ("Save" and "Save and delete
+// everything"). An element that reads as nothing now, or did then, gives
+// nothing to judge by.
+function renamedTo(seen: Shown, reads: string): string | null {
+  const now = partsOf(reads);
+  if (!now.parts.length && !now.text) return null;
+  if (!seen.reads) return readsAsNamed(seen, reads) ? null : headOf(reads);
+  const was = partsOf(seen.reads);
+  const label = now.parts.join('; ');
+  const labelStays = sameWords(was.parts.join('; '), label);
+  const name = seen.name ?? '';
+  const inText = !!name && sameWords(was.text, name);
+  if (inText && sameWords(now.text, name)) return null;
+  // Its name can be several parts: two elements that label it, or a "; " of
+  // its own.
+  for (let i = 0; name && i < was.parts.length; i++) {
+    for (let j = i + 1; j <= was.parts.length; j++) {
+      const joint = [' ', '; '].find((s) => sameWords(was.parts.slice(i, j).join(s), name));
+      if (joint === undefined) continue;
+      const there = now.parts.slice(i, j).join(joint);
+      return sameWords(there, name) ? null : there || headOf(reads);
+    }
+  }
+  if (inText) return now.text || (labelStays ? null : label);
+  // It has no name, or its reading does not hold it (cut at 200 characters,
+  // hidden words): the label or the text that stayed says enough.
+  const stays = (label && labelStays) || (was.text && sameWords(was.text, now.text));
+  return stays ? null : headOf(reads);
 }
 
 function readsAsNamed(seen: Shown, now: string): boolean {
@@ -480,7 +777,7 @@ export async function moveTo(tab: Tab, t: Target, end?: MoveEnd, modifiers = 0):
         30_000,
       ),
     );
-  let r = await once();
+  let r = await (end ? orClosed(once()) : once());
   // Re-aim once when something covered the landing (the page may have moved).
   if (r.outcome === 'covered') r = await once();
   if (r.x !== undefined) tab.pointer = { x: r.x, y: r.y };
@@ -494,6 +791,19 @@ export interface MoveEnd {
   button?: string;
   clickCount?: number;
 }
+
+// A click, a key or a dialog's answer that closes its own tab is never
+// answered. It was sent, so the answer says it, and that it was not confirmed.
+async function orClosed(call: Promise<any>): Promise<any> {
+  try {
+    return await call;
+  } catch (e) {
+    if (e instanceof TabClosed) return { outcome: 'clicked', unconfirmed: true };
+    throw e;
+  }
+}
+
+const closedBy = (r: any): string => (r.unconfirmed ? ' (the tab closed before the browser confirmed it)' : '');
 
 export function refusal(verb: string, t: Target, r: any): string {
   const why = MOVE_REFUSALS[r.outcome] ?? r.outcome;
@@ -526,9 +836,8 @@ async function checkPoint(tab: Tab, p: Point): Promise<void> {
 // No hit check: whatever is at the point takes the press, as with a person's
 // hand. The browser answers unreachable for a point outside the view.
 async function moveToPoint(tab: Tab, p: Point, end?: MoveEnd, modifiers = 0): Promise<any> {
-  const r = await withPointer(tab, (pp) =>
-    tab.send('Input.moveTo', { x: p.x, y: p.y, ...pp, ...(end ? { end } : {}), modifiers }, 30_000),
-  );
+  const move = withPointer(tab, (pp) => tab.send('Input.moveTo', { x: p.x, y: p.y, ...pp, ...(end ? { end } : {}), modifiers }, 30_000));
+  const r = await (end ? orClosed(move) : move);
   if (r.x !== undefined) tab.pointer = { x: r.x, y: r.y };
   return r;
 }
@@ -853,8 +1162,8 @@ export async function click(
   const end: MoveEnd = { action: 'click', button: opts.button ?? 'left', clickCount: opts.count ?? 1 };
   const r = await moveTo(tab, t, end, modifierBits(opts.modifiers));
   if (r.outcome !== 'clicked') return refusal('click', t, r);
-  const landed = r.hit ? ` (the press landed on ${r.hit})` : '';
-  return afterAction(tab, [`Clicked ${id}${landed}.`], r.actionOutcome, opts.after);
+  const landed = r.hit ? ` (the press landed on ${r.hit})` : closedBy(r);
+  return afterAction(tab, [`Clicked ${id}${landed}.`], r.actionOutcome, opts.after, [id]);
 }
 
 // A click at a point of the view, where no element can be aimed at: in text an
@@ -870,7 +1179,7 @@ export async function clickAt(
   const r = await moveToPoint(tab, p, end, modifierBits(opts.modifiers));
   if (r.outcome !== 'clicked') return pointRefusal('click at', p, r);
   const times = (opts.count ?? 1) > 1 ? ` ${opts.count} times` : '';
-  return afterAction(tab, [`Clicked at ${at(p)}${times}.`], r.actionOutcome, opts.after);
+  return afterAction(tab, [`Clicked at ${at(p)}${times}${closedBy(r)}.`], r.actionOutcome, opts.after);
 }
 
 export async function hover(tab: Tab, id: string, opts: { after?: AfterMode } = {}): Promise<string> {
@@ -880,7 +1189,7 @@ export async function hover(tab: Tab, id: string, opts: { after?: AfterMode } = 
   if (hidden) return `Not hovered. ${hidden}`;
   const r = await moveTo(tab, t);
   if (r.outcome !== 'arrived') return refusal('hover over', t, r);
-  return afterAction(tab, [`The pointer is on ${id}.`], r.actionOutcome, opts.after);
+  return afterAction(tab, [`The pointer is on ${id}.`], r.actionOutcome, opts.after, [id]);
 }
 
 export async function hoverAt(tab: Tab, p: Point, opts: { after?: AfterMode } = {}): Promise<string> {
@@ -938,7 +1247,7 @@ export async function clickText(
   const r = await moveToPoint(tab, p, end, modifierBits(opts.modifiers));
   if (r.outcome !== 'clicked') return pointRefusal(`click ${words} at`, p, r);
   const times = (opts.count ?? 1) > 1 ? ` ${opts.count} times` : '';
-  return afterAction(tab, [`Clicked ${words} at ${at(p)}${times}.`, ...(caution ? [caution] : [])], r.actionOutcome, opts.after);
+  return afterAction(tab, [`Clicked ${words} at ${at(p)}${times}${closedBy(r)}.`, ...(caution ? [caution] : [])], r.actionOutcome, opts.after);
 }
 
 export async function hoverText(tab: Tab, place: TextPlace, opts: { after?: AfterMode } = {}): Promise<string> {
@@ -1224,6 +1533,7 @@ export async function type(tab: Tab, opts: TypeOptions): Promise<string> {
     const r = await tab.send('Input.dispatchKeyChord', { modifiers, key, speedMultiplier: pace });
     outcome = r.actionOutcome ?? outcome;
   };
+  const submit = async () => said.push(`Pressed Enter${closedBy((await orClosed(chord('Enter'))) ?? {})}.`);
   if (opts.clear) {
     await chord('a', CTRL);
     if (!opts.text && !opts.keys && !signal?.aborted) await chord('Delete');
@@ -1239,15 +1549,14 @@ export async function type(tab: Tab, opts: TypeOptions): Promise<string> {
     said.push(...m.said);
     if (signal?.aborted) return [...said, 'Stopped on request after the keys; nothing after them was sent.'].join('\n');
     if (opts.submit && !m.stopped) {
-      await chord('Enter');
-      said.push('Pressed Enter.');
+      await submit();
     }
     if (opts.notBefore !== undefined || opts.keyLog !== undefined) {
       said.push(keyTimesLine(opts.notBefore, m.r) ?? timesLine(opts.notBefore, began, Date.now()));
     }
     if (logged) said.push(logged);
-    if (m.stopped) return keepAccount(said, () => afterAction(tab, said, outcome, opts.after));
-    return afterAction(tab, said, outcome, opts.after);
+    if (m.stopped) return keepAccount(said, () => afterAction(tab, said, outcome, opts.after, [opts.id]));
+    return afterAction(tab, said, outcome, opts.after, [opts.id]);
   }
   const seed = opts.seed ?? randomInt(0, 2 ** 47);
   const keystrokes = async (text: string, typos: number, part: number, readBack: boolean) => {
@@ -1299,12 +1608,11 @@ export async function type(tab: Tab, opts: TypeOptions): Promise<string> {
   }
   if (signal?.aborted) return 'Stopped on request after the keys under way; nothing after them was sent.';
   if (opts.submit && !failed) {
-    await chord('Enter');
-    said.push('Pressed Enter.');
+    await submit();
   }
   if (opts.notBefore !== undefined) said.push(timesLine(opts.notBefore, began, Date.now()));
-  if (failed) return keepAccount(said, () => afterAction(tab, said, outcome, opts.after));
-  return afterAction(tab, said, outcome, opts.after);
+  if (failed) return keepAccount(said, () => afterAction(tab, said, outcome, opts.after, [opts.id]));
+  return afterAction(tab, said, outcome, opts.after, [opts.id]);
 }
 
 // --- typing on a browser newer than release 2.0.0 --------------------------
@@ -1740,12 +2048,14 @@ export async function press(
   const began = Date.now();
   let outcome: any;
   let done = 0;
+  let last: any = {};
   for (; done < times; done++) {
     if (opts.signal?.aborted) return `Stopped on request after ${done} of ${times} press(es).`;
-    const r = await tab.send('Input.dispatchKeyChord', { modifiers, key });
-    outcome = r.actionOutcome ?? outcome;
+    last = await orClosed(tab.send('Input.dispatchKeyChord', { modifiers, key }));
+    outcome = last.actionOutcome ?? outcome;
+    if (last.unconfirmed) times = done + 1;
   }
-  const said = [`Pressed ${keys}${times > 1 ? ` ${times} times` : ''}.`];
+  const said = [`Pressed ${keys}${times > 1 ? ` ${times} times` : ''}${closedBy(last)}.`];
   if (opts.notBefore !== undefined) said.push(timesLine(opts.notBefore, began, Date.now()));
   return afterAction(tab, said, outcome, opts.after);
 }
@@ -1778,7 +2088,7 @@ export async function scroll(
   };
   const said = [SAID[r.outcome] ?? `Not scrolled: ${r.outcome}${r.hit ? ` (${r.hit})` : ''}${r.reason ? `, ${r.reason}` : ''}.`];
   if (r.movedOver) said.push(`The hand moved over ${r.movedOver} to find something that scrolls.`);
-  return afterAction(tab, said, r.actionOutcome, opts.after);
+  return afterAction(tab, said, r.actionOutcome, opts.after, [opts.id]);
 }
 
 export function withScheme(url: string): string {
@@ -1813,48 +2123,15 @@ export async function navigate(tab: Tab, opts: { url?: string; action?: string; 
   } finally {
     tab.navigationReplaced();
   }
-  const mode: AfterMode = opts.after ?? 'changes';
-  const lines = [said];
-  const r = await tab.untilDialog(
-    (async () => {
-      const report = await settle(tab, armId);
-      if (mode === 'full') {
-        const { snap, opts: capOpts } = await capture(tab, {});
-        return { report, snap, opts: capOpts };
-      }
-      const capOpts = tab.lastListingId ? { since: tab.lastListingId, ...tab.lastListingOptions } : {};
-      let captured = await capture(tab, capOpts);
-      const nonDefault =
-        tab.lastListingId !== null &&
-        (tab.lastListingOptions.offscreenMode !== DEFAULT_LISTING_OPTIONS.offscreenMode ||
-          tab.lastListingOptions.scope !== DEFAULT_LISTING_OPTIONS.scope);
-      if (nonDefault && (!captured.snap.delta || captured.snap.baseline === false)) {
-        captured = await capture(tab, {});
-      }
-      return { report, snap: captured.snap, opts: captured.opts };
-    })(),
-  );
-  if (r === 'dialog') return [...lines, ...noticesOf(tab), dialogLine(tab)].join('\n');
-  const unsettled = settleLine(r.report);
-  if (unsettled) lines.push(unsettled);
-  const id = remember(tab, r.snap, r.opts);
-  const whole = mode === 'full' || (mode === 'changes' && (!r.snap.delta || r.snap.baseline === false));
-  const body =
-    mode === 'full'
-      ? formatListing(r.snap, tab.id, tab.letters, shownOn(tab))
-      : mode === 'none'
-        ? formatQuietChange(r.snap, tab.letters)
-        : formatChange(r.snap, tab.id, tab.letters, shownOn(tab));
-  lines.push(...noticesOf(tab), '', body, ...(await canvasAfter(tab, whole)));
-  return withSnapshotId(lines.join('\n'), id);
+  return settledAnswer(tab, [said], armId, opts.after ?? 'changes');
 }
 
 export async function answerDialog(tab: Tab, accept: boolean, text?: string, after?: AfterMode): Promise<string> {
   if (!tab.dialog) return 'No dialog is open.';
   const d = tab.dialog;
-  await tab.send('Page.handleJavaScriptDialog', { accept, ...(text !== undefined ? { promptText: text } : {}) });
+  const r = await orClosed(tab.send('Page.handleJavaScriptDialog', { accept, ...(text !== undefined ? { promptText: text } : {}) }));
   tab.dialog = null;
-  return afterAction(tab, [`${accept ? 'Accepted' : 'Dismissed'} the ${d.type} dialog ${JSON.stringify(d.message)}.`], undefined, after);
+  return afterAction(tab, [`${accept ? 'Accepted' : 'Dismissed'} the ${d.type} dialog ${JSON.stringify(d.message)}${closedBy(r)}.`], undefined, after);
 }
 
 export async function screenshot(tab: Tab, file?: string, fullPage = false): Promise<string> {
@@ -1922,19 +2199,19 @@ export async function select(tab: Tab, id: string, values: string[], after?: Aft
   }
   const picked = r.selected.map((o: any) => JSON.stringify(o.text)).join(', ') || 'nothing';
   const said = r.outcome === 'already' ? `${id} already showed ${picked}.` : `Selected ${picked} in ${id} (by ${r.way}).`;
-  return afterAction(tab, [said], r.actionOutcome, after);
+  return afterAction(tab, [said], r.actionOutcome, after, [id]);
 }
 
 export async function fillDate(tab: Tab, id: string, value: string, after?: AfterMode): Promise<string> {
   const { r, refused } = await handCommand(tab, id, 'Input.fillDateTime', { value }, ['filled', 'already']);
   if (refused) return refused;
-  return afterAction(tab, [r.outcome === 'already' ? `${id} already held ${value}.` : `Filled ${id} with ${value}.`], r.actionOutcome, after);
+  return afterAction(tab, [r.outcome === 'already' ? `${id} already held ${value}.` : `Filled ${id} with ${value}.`], r.actionOutcome, after, [id]);
 }
 
 export async function pickColor(tab: Tab, id: string, value: string, after?: AfterMode): Promise<string> {
   const { r, refused } = await handCommand(tab, id, 'Input.pickColor', { value }, ['picked', 'already']);
   if (refused) return refused;
-  return afterAction(tab, [r.outcome === 'already' ? `${id} already held ${value}.` : `Picked ${value} in ${id}.`], r.actionOutcome, after);
+  return afterAction(tab, [r.outcome === 'already' ? `${id} already held ${value}.` : `Picked ${value} in ${id}.`], r.actionOutcome, after, [id]);
 }
 
 export async function upload(tab: Tab, id: string, files: string[], after?: AfterMode): Promise<string> {
@@ -1944,7 +2221,7 @@ export async function upload(tab: Tab, id: string, files: string[], after?: Afte
   const { r, refused } = await handCommand(tab, id, 'Input.chooseFiles', { files: absolute }, ['chosen'], 130_000);
   if (refused) return refused + (r?.opener ? ` Try the element that opens it: ${r.opener}.` : '');
   const field = r.field ? ` (${r.field}${r.accept ? `, accepts ${r.accept}` : ''})` : '';
-  return afterAction(tab, [`Chose ${absolute.length} file(s) for ${id}${field}.`], r.actionOutcome, after);
+  return afterAction(tab, [`Chose ${absolute.length} file(s) for ${id}${field}.`], r.actionOutcome, after, [id]);
 }
 
 // What Input.performDrag answered, told the same way for a drag of an element
@@ -2071,7 +2348,7 @@ export async function drag(
     said.push(`Its place in its list: ${r.grabIndexBefore} → ${r.grabIndexAfter} of ${r.siblingCount}.`);
   }
   if (r.valueBefore !== undefined) said.push(`Its value: ${r.valueBefore} → ${r.valueAfter}.`);
-  return afterAction(tab, said, r.actionOutcome, opts.after);
+  return afterAction(tab, said, r.actionOutcome, opts.after, [opts.from]);
 }
 
 export async function paste(
@@ -2107,5 +2384,5 @@ export async function paste(
         : ' The field does not hold the text afterwards.';
   const said = [`Pasted ${text.length} character(s)${id ? ` into ${id}` : ''}${where}.${landed}`];
   if (opts.notBefore !== undefined) said.push(timesLine(opts.notBefore, began, Date.now()));
-  return afterAction(tab, said, r.actionOutcome, opts.after);
+  return afterAction(tab, said, r.actionOutcome, opts.after, [id]);
 }

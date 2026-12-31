@@ -15,6 +15,7 @@ export const RANKS = {
   'browser.ts': 1,
   'install.ts': 2,
   'canvas.ts': 2,
+  'waits.ts': 2,
   'editors/index.ts': 3,
   'editors/docs.ts': 3,
   'actions.ts': 4,

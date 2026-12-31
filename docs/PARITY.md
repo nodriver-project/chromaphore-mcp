@@ -63,10 +63,10 @@ Statuses:
 | `Page.agentMarkSecretField` | video-recording | `excluded` | — | Marks DOM fields for video secret redaction; secret redaction is intentionally out of scope for MCP |
 | `Page.agentNavigateToHistoryEntry` | perception | `wired` | `navigate` (`actions.ts`) | Navigates back and forward through tab session history |
 | `Page.agentNodesAlive` | perception | `wired` | all element actions (`actions.ts`) | Checks whether previously listed element labels still exist on the active document |
-| `Page.agentReport` | perception | `excluded` | — | NoDriver combined post-action frame/layer report; MCP composes replies from `Page.agentSettle`, `Page.captureAgentSnapshot`, and `Page.agentNodesAlive` |
-| `Page.agentSettle` | perception | `wired` | all actions, `fill_form` (`actions.ts`, `form.ts`) | Waits for page settle after an action and reports navigation/network/DOM summary (plus `report`/`controls` census for `fill_form`) |
+| `Page.agentReport` | perception | `excluded` | — | NoDriver's post-action report under `observe: none`; it has no focus by id, no count of changes and no scroll, and leaves the id checks on an old capture, so MCP's light answer (`after: "none"`) is `Page.agentSettle` plus a `Page.captureAgentSnapshot` without its picture (`docs/DESIGN.md`, "The light answer") |
+| `Page.agentSettle` | perception | `wired` | all actions, `observe`, `fill_form` (`actions.ts`, `form.ts`, `waits.ts`) | Waits for page settle after an action and reports navigation/network/DOM summary (plus `report`/`controls` census for `fill_form`); `observe`'s `until` offers every condition of its `until` |
 | `Page.agentSettleArm` | perception | `wired` | all actions, `fill_form` (`actions.ts`, `form.ts`) | Arms settle tracking before dispatching an input action or initial form census |
-| `Page.captureAgentSnapshot` | perception | `wired` | `observe`, `view`, all actions (`actions.ts`) | Captures the structured interactive listing, dialogs, and optional JPEG viewport |
+| `Page.captureAgentSnapshot` | perception | `wired` | `observe`, `view`, all actions (`actions.ts`) | Captures the structured interactive listing, dialogs, and optional JPEG viewport (left out with `after: "none"`) |
 | `Page.resolveAgentNode` | perception | `wired` | all element actions (`actions.ts`) | Resolves a listed element label to its current viewport box and live state before acting |
 | `Page.startFrameStream` | fetch-and-recording | `excluded` | — | Shared-memory live frame stream for NoDriver's desktop GUI viewer only |
 | `Page.stopFrameStream` | fetch-and-recording | `excluded` | — | Shared-memory live frame stream for NoDriver's desktop GUI viewer only |
@@ -92,7 +92,8 @@ Reference source: `C:\Users\leofo\IdeaProjects\NoDriver4j\src\main\java\org\nodr
 |---|---|---|---|
 | `where_am_i`, `read_links`, `read_text`, `find_text` | `wired` | `observe`, `view` | `observe` returns interactive listing + page/canvas text (`offscreen`, `scope`); `view` adds scaled JPEG screenshot with `snapshot_id` |
 | `screenshot` | `wired` | `screenshot` | Saves a full-page or viewport PNG/JPEG to disk |
-| `wait`, `wait_for` | `excluded` | — | Every MCP action runs `Page.agentSettle`; explicit sleeps are rarely needed and `observe` / `eval_js` cover custom waits |
+| `wait_for`, an action's `until` | `wired` | `observe` | `observe`'s `until`: `text`, `selector` or `xpath` (with `state` and `frame`), `gone`, `appeared`, `url_changed`, `url_contains`, `new_tab`, `timeout_ms`; `url_changed` and `new_tab` mean what no answer has told yet |
+| `wait` | `excluded` | — | Every MCP action runs `Page.agentSettle`, and `observe`'s `until` waits for a condition; a plain sleep is rarely needed |
 | `print_to_pdf` | `excluded` | — | Not requested for MCP; can be added over stock `Page.printToPDF` if needed |
 
 ### Input, forms, dialogs, and script
